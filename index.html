@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1116">
+<title>מעקב גימבל</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0e1116;--panel:#171c24;--line:#2a323e;--txt:#e8ecf1;--dim:#93a0b1;--ok:#3ecf8e;--warn:#f5a524;--bad:#ff5c5c;--acc:#4da3ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
+#app{display:flex;flex-direction:column;height:100%;padding-top:env(safe-area-inset-top)}
+header{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0;flex:1}
+.chip{font-size:12px;padding:3px 9px;border-radius:99px;background:#222a35;color:var(--dim);white-space:nowrap}
+.chip.ok{background:#12372a;color:var(--ok)}.chip.warn{background:#3d2c0c;color:var(--warn)}.chip.bad{background:#40191b;color:var(--bad)}
+#stage{position:relative;flex:1;min-height:120px;background:#000;touch-action:none}
+#view{position:absolute;inset:0;width:100%;height:100%}
+#hud{position:absolute;right:8px;bottom:8px;left:8px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;direction:ltr;text-align:left}
+#camBtn{position:absolute;top:8px;left:8px;background:#000a;border:1px solid #fff4;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px}
+#stopAll{position:absolute;top:8px;right:8px;background:#b3262b;border:0;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700;font-size:14px}
+#panel{background:var(--panel);border-top:1px solid var(--line);max-height:46%;overflow:auto;padding:10px}
+.tab{display:none}.tab.on{display:block}
+nav{display:flex;background:#10141a;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--dim);padding:12px 4px;font-size:14px}
+nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 2px 0 var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;align-items:center}
+button.b{background:#232c39;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:10px 14px;font-size:14px}
+button.b.p{background:var(--acc);border-color:var(--acc);color:#04121f;font-weight:700}
+button.b.g{background:var(--ok);border-color:var(--ok);color:#04170f;font-weight:700}
+button.b:disabled{opacity:.4}
+p.h{margin:4px 0;color:var(--dim);font-size:13px;line-height:1.5}
+.sl{display:grid;grid-template-columns:1fr 54px;gap:2px 8px;margin:8px 0;font-size:13px}
+.sl small{grid-column:1/3;color:var(--dim)}
+.sl input[type=range]{width:100%;grid-column:1}
+.sl output{text-align:left;direction:ltr;color:var(--acc)}
+label.ck{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
+#pad{position:relative;width:200px;height:200px;margin:8px auto;border-radius:50%;background:#10141a;border:2px solid var(--line);touch-action:none}
+#knob{position:absolute;width:64px;height:64px;border-radius:50%;background:var(--acc);opacity:.85;left:68px;top:68px}
+#log{font:11px/1.45 ui-monospace,Menlo,monospace;direction:ltr;text-align:left;white-space:pre-wrap;background:#0a0d11;border:1px solid var(--line);border-radius:8px;padding:8px;height:150px;overflow:auto;color:#b7c3d4}
+#att{direction:ltr;font-size:13px;color:var(--ok)}
+.warnbox{background:#3d2c0c;border:1px solid #6b4b10;color:#ffd58a;border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.5;margin:6px 0}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>מעקב גימבל</h1>
+    <span id="chipGim" class="chip">גימבל: לא מחובר</span>
+    <span id="chipTrk" class="chip">מעקב: כבוי</span>
+  </header>
+
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <button id="camBtn" type="button">החלף מצלמה</button>
+    <button id="stopAll" type="button">עצור הכול</button>
+    <div id="hud"></div>
+  </div>
+
+  <div id="panel">
+    <section id="tab-track" class="tab on">
+      <p class="h" id="trackHint">הקש על אובייקט והמעקב מתחיל מיד, או גרור באצבע כדי לצייר מסגרת בעצמך. אפשר לבחור כל דבר: אדם, כדור, כוס, רכב.</p>
+      <div class="row">
+        <button id="btnGrow" class="b" type="button" disabled>הגדל מסגרת</button>
+        <button id="btnShrink" class="b" type="button" disabled>הקטן מסגרת</button>
+        <button id="btnCancel" class="b" type="button" disabled>בטל</button>
+      </div>
+      <label class="ck"><input type="checkbox" id="arm"> שלח פקודות לגימבל (מסומן = הגימבל יזוז)</label>
+      <p class="h">בלי הסימון המעקב רץ "יבש": רואים מה היה נשלח, והגימבל לא זז. מומלץ להתחיל כך.</p>
+    </section>
+
+    <section id="tab-manual" class="tab">
+      <p class="h">שליטה ידנית: גרור את העיגול. עוזב = עצירה.</p>
+      <div id="pad"><div id="knob"></div></div>
+      <div class="sl"><span>מהירות ידנית</span><output id="o-manual">0.30</output>
+        <input type="range" id="manualSpeed" min="0.05" max="1" step="0.05" value="0.3"></div>
+      <div class="row"><button id="btnCenter" class="b" type="button">מרכז את הגימבל</button></div>
+    </section>
+
+    <section id="tab-diag" class="tab">
+      <div class="warnbox">לפני חיבור: סגור לגמרי את אפליקציית Ronin (הגימבל מקבל חיבור אחד בלבד). הפעל Bluetooth בטלפון, והגימבל דולק. בחיבור הראשון ייתכן שתתבקש לאשר צימוד גם בטלפון וגם על מסך הגימבל. הפרוטוקול נבדק על RS 4 Mini, וה-RS 4 הרגיל עדיין לא אומת.</div>
+      <div class="row">
+        <button id="btnConnect" class="b p" type="button">חבר גימבל</button>
+        <button id="btnDisconnect" class="b" type="button">נתק</button>
+      </div>
+      <p class="h">בדיקות תנועה קצרות (חצי שנייה, מהירות נמוכה). ודא שהגימבל פנוי לתזוזה:</p>
+      <div class="row">
+        <button class="b" type="button" data-test="panR">פאן ימינה</button>
+        <button class="b" type="button" data-test="panL">פאן שמאלה</button>
+        <button class="b" type="button" data-test="tiltU">הטיה למעלה</button>
+        <button class="b" type="button" data-test="tiltD">הטיה למטה</button>
+        <button class="b" type="button" data-test="neutral">שלח ניטרלי</button>
+      </div>
+      <p class="h">אם "פאן ימינה" מסובב שמאלה, סמן "הפוך פאן" בהגדרות. אותו דבר להטיה.</p>
+      <div class="row">
+        <button id="btnPushOn" class="b" type="button">הפעל טלמטריה</button>
+        <button id="btnPushOff" class="b" type="button">כבה טלמטריה</button>
+        <button id="btnCopy" class="b" type="button">העתק לוג</button>
+      </div>
+      <div id="att">זווית: —</div>
+      <div id="log"></div>
+    </section>
+
+    <section id="tab-set" class="tab">
+      <div id="sliders"></div>
+      <label class="ck"><input type="checkbox" id="invertPan"> הפוך פאן (ימין/שמאל)</label>
+      <label class="ck"><input type="checkbox" id="invertTilt"> הפוך הטיה (למעלה/למטה)</label>
+      <label class="ck"><input type="checkbox" id="swapAxes"> הטלפון מורכב לאורך (החלף צירים)</label>
+      <div class="row"><button id="btnReset" class="b" type="button">אפס הגדרות</button></div>
+      <p class="h">נקודת הכיוון (הצלב בתמונה) היא המקום שבו המטרה תישמר. הזז אותה כדי לפצות על ההבדל בין מצלמת הטלפון למצלמת הסוני.</p>
+    </section>
+  </div>
+
+  <nav>
+    <button data-tab="track" class="on" type="button">מעקב</button>
+    <button data-tab="manual" type="button">ידני</button>
+    <button data-tab="diag" type="button">אבחון</button>
+    <button data-tab="set" type="button">הגדרות</button>
+  </nav>
+</div>
+<script src="protocol.js"></script>
+<script src="tracker.js"></script>
+<script src="control.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,314 @@
+/* אפליקציית מעקב גימבל - ממשק, מצלמה, Bluetooth. */
+(function () {
+  'use strict';
+  var P = DJIProtocol, GT = GimbalTracker, GC = GimbalControl;
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- הגדרות ---------- */
+  var SLIDERS = [
+    { k: 'kp', t: 'רגישות', d: 'כמה חזק הגימבל מגיב לסטייה', min: 0.3, max: 3, step: 0.05 },
+    { k: 'kd', t: 'הרגעה', d: 'מונע תנודות כשמגדילים את הרגישות', min: 0, max: 1, step: 0.05 },
+    { k: 'deadzone', t: 'אזור מת באמצע', d: 'בתוך האזור הזה הגימבל לא זז', min: 0, max: 0.15, step: 0.01 },
+    { k: 'maxSpeed', t: 'מהירות מקסימלית', d: 'תקרה לבטיחות. התחל נמוך', min: 0.1, max: 1, step: 0.05 },
+    { k: 'smooth', t: 'חלקות', d: 'גבוה = תנועה רכה יותר אך איטית להגיב', min: 0, max: 0.9, step: 0.05 },
+    { k: 'minKick', t: 'דחיפה מינימלית', d: 'עוקף את האזור המת של הגימבל. הגדל אם הוא לא זז בשגיאות קטנות', min: 0, max: 0.4, step: 0.02 },
+    { k: 'aimX', t: 'נקודת כיוון אופקית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 },
+    { k: 'aimY', t: 'נקודת כיוון אנכית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 }
+  ];
+  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4 });
+  var settings = Object.assign({}, SAFE_DEFAULTS);
+  try { var saved = JSON.parse(localStorage.getItem('gt-settings') || '{}'); Object.assign(settings, saved); } catch (e) {}
+  function saveSettings() { try { localStorage.setItem('gt-settings', JSON.stringify(settings)); } catch (e) {} }
+  var ctrl = new GC.Controller(settings);
+
+  /* ---------- לוג ---------- */
+  var logLines = [];
+  function log(msg) {
+    var t = new Date(), s = ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2) + '.' + ('00' + t.getMilliseconds()).slice(-3);
+    logLines.push(s + '  ' + msg);
+    if (logLines.length > 300) logLines.shift();
+    var el = $('log'); el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight;
+  }
+
+  /* ---------- חיבור לגימבל ---------- */
+  var link = {
+    dev: null, chr: null, notif: null, connected: false, chunk: false,
+    cmd: { tilt: 0, roll: 0, pan: 0, active: false, ts: 0 }, wasActive: false, busy: false, sentCount: 0, lastLogT: 0,
+    chip: function () {
+      var c = $('chipGim');
+      c.textContent = link.connected ? 'גימבל: מחובר' : 'גימבל: לא מחובר';
+      c.className = 'chip' + (link.connected ? ' ok' : '');
+    },
+    connect: async function () {
+      if (!navigator.bluetooth) { log('Web Bluetooth לא זמין. יש להשתמש ב-Chrome באנדרואיד, מכתובת https.'); return; }
+      try {
+        log('מחפש מכשירים...');
+        link.dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [P.UUID.service] });
+        link.dev.addEventListener('gattserverdisconnected', function () {
+          link.connected = false; link.chip(); log('החיבור לגימבל נותק'); setArm(false);
+        });
+        log('מתחבר אל ' + (link.dev.name || 'מכשיר ללא שם') + '...');
+        var server = await link.dev.gatt.connect();
+        var svc = await server.getPrimaryService(P.UUID.service);
+        link.chr = await svc.getCharacteristic(P.UUID.write);
+        link.notif = await svc.getCharacteristic(P.UUID.notify);
+        link.notif.addEventListener('characteristicvaluechanged', link.onNotify);
+        await link.notif.startNotifications();
+        link.connected = true; link.chip(); log('מחובר. אפשר להריץ בדיקות תנועה.');
+      } catch (e) {
+        link.connected = false; link.chip(); log('שגיאת חיבור: ' + (e && e.message ? e.message : e));
+      }
+    },
+    disconnect: function () {
+      link.stop();
+      try { if (link.dev && link.dev.gatt.connected) link.dev.gatt.disconnect(); } catch (e) {}
+      link.connected = false; link.chip();
+    },
+    onNotify: function (ev) {
+      var b = new Uint8Array(ev.target.value.buffer);
+      var f = P.parseFrame(b), a = f && P.parseAttitude(f);
+      if (a) { $('att').textContent = 'זווית: פאן ' + a.pan.toFixed(1) + '°  הטיה ' + a.pitch.toFixed(1) + '°  גלגול ' + a.roll.toFixed(1) + '°'; return; }
+      var now = Date.now();
+      if (now - link.lastLogT > 400) { link.lastLogT = now; log('התקבל: ' + P.hex(b).slice(0, 90)); }
+    },
+    write: async function (frame) {
+      if (!link.connected || !link.chr) return false;
+      try {
+        if (!link.chunk) { await link.chr.writeValueWithoutResponse(frame); }
+        else { for (var i = 0; i < frame.length; i += 20) await link.chr.writeValueWithoutResponse(frame.slice(i, i + 20)); }
+        return true;
+      } catch (e) {
+        if (!link.chunk && frame.length > 20) { link.chunk = true; log('שליחה נכשלה (' + e.message + '). עובר לשליחה במקטעים של 20 בתים.'); }
+        else log('שגיאת שליחה: ' + e.message);
+        return false;
+      }
+    },
+    set: function (tilt, pan) { link.cmd = { tilt: tilt, roll: 0, pan: pan, active: true, ts: performance.now() }; },
+    stop: function () { link.cmd = { tilt: 0, roll: 0, pan: 0, active: false, ts: performance.now() }; },
+    tick: async function () {
+      if (!link.connected || link.busy) return;
+      var c = link.cmd, stale = performance.now() - c.ts > 350;
+      var send = c.active && !stale;
+      if (!send && !link.wasActive) return;
+      link.busy = true;
+      var f = send ? P.stickFrame(c.tilt, c.roll, c.pan) : P.stickFrame(0, 0, 0);
+      await link.write(f);
+      link.sentCount++;
+      if (link.sentCount % 30 === 0 && send) log('נשלח: פאן ' + c.pan.toFixed(2) + ' הטיה ' + c.tilt.toFixed(2));
+      link.wasActive = send;
+      link.busy = false;
+    },
+    test: async function (name) {
+      var m = { panR: [0, 0.3], panL: [0, -0.3], tiltU: [0.3, 0], tiltD: [-0.3, 0] };
+      if (!link.connected) { log('אין חיבור לגימבל'); return; }
+      if (name === 'neutral') { await link.write(P.stickFrame(0, 0, 0)); log('נשלח ניטרלי'); return; }
+      var v = m[name]; log('בדיקה: ' + name);
+      var end = performance.now() + 500;
+      while (performance.now() < end) { link.set(v[0], v[1]); await new Promise(function (r) { setTimeout(r, 60); }); }
+      link.stop(); await link.write(P.stickFrame(0, 0, 0)); log('בדיקה הסתיימה');
+    }
+  };
+  setInterval(link.tick, 66);
+
+  /* ---------- מצלמה ---------- */
+  var video = document.createElement('video');
+  video.muted = true; video.playsInline = true; video.setAttribute('playsinline', '');
+  var facing = 'environment', stream = null;
+  async function startCamera() {
+    try {
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      video.srcObject = stream; await video.play();
+      log('מצלמה פעילה: ' + video.videoWidth + 'x' + video.videoHeight);
+    } catch (e) { log('שגיאת מצלמה: ' + e.message); $('hud').textContent = 'אין גישה למצלמה. אשר הרשאה ורענן.'; }
+  }
+  try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {}
+
+  /* ---------- מעקב ---------- */
+  var view = $('view'), vctx = view.getContext('2d');
+  var AW = 256, AH = 192, ac = document.createElement('canvas'), actx = ac.getContext('2d', { willReadFrequently: true });
+  var gray = null, lastRGBA = null;
+  var tracker = new GT.ObjectTracker();
+  var tracking = false, pending = null, tstate = null, rect = { x: 0, y: 0, w: 1, h: 1 };
+  var armed = false, tab = 'track', manual = { tilt: 0, pan: 0, on: false };
+
+  function resize() {
+    var r = view.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    view.width = Math.round(r.width * d); view.height = Math.round(r.height * d);
+  }
+  window.addEventListener('resize', resize); resize();
+
+  function setChip() {
+    var c = $('chipTrk');
+    if (!tracking) { c.textContent = pending ? 'מעקב: ממתין לאישור' : 'מעקב: כבוי'; c.className = 'chip' + (pending ? ' warn' : ''); }
+    else if (tstate && tstate.lost) { c.textContent = 'מעקב: מטרה אבדה'; c.className = 'chip bad'; }
+    else { c.textContent = 'מעקב: פעיל' + (armed ? ' (שולח)' : ' (יבש)'); c.className = 'chip ok'; }
+    $('btnGrow').disabled = !(pending || tracking); $('btnShrink').disabled = !(pending || tracking);
+    $('btnCancel').disabled = !(pending || tracking);
+  }
+  function setArm(v) { armed = v; $('arm').checked = v; if (!v) link.stop(); setChip(); }
+
+  function toAnalysis(px, py) {
+    var d = window.devicePixelRatio || 1, r = view.getBoundingClientRect();
+    return { x: ((px - r.left) * d - rect.x) / rect.w * AW, y: ((py - r.top) * d - rect.y) / rect.h * AH };
+  }
+  function clampBox(b) {
+    var w = Math.max(10, Math.min(AW - 2, b.w)), h = Math.max(10, Math.min(AH - 2, b.h));
+    return { x: Math.max(0, Math.min(AW - w, b.x)), y: Math.max(0, Math.min(AH - h, b.y)), w: w, h: h };
+  }
+
+  var drag = null;
+  view.addEventListener('pointerdown', function (e) { view.setPointerCapture(e.pointerId); drag = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY }; });
+  view.addEventListener('pointermove', function (e) { if (drag) { drag.x1 = e.clientX; drag.y1 = e.clientY; } });
+  view.addEventListener('pointerup', function (e) {
+    if (!drag) return;
+    var d = drag; drag = null;
+    if (tab !== 'track') return;
+    var a = toAnalysis(d.x0, d.y0), b = toAnalysis(d.x1, d.y1);
+    if (Math.hypot(d.x1 - d.x0, d.y1 - d.y0) > 14) {
+      pending = clampBox({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+    } else if (lastRGBA) {
+      pending = clampBox(GT.proposeBox(lastRGBA, AW, AH, a.x, a.y));
+    }
+    if (pending) { stopTracking(); startTracking(); }
+    setChip();
+  });
+
+  function stopTracking() { tracking = false; tracker.active = false; tstate = null; ctrl.reset(); link.stop(); }
+  function startTracking() {
+    if (!pending || !gray) return;
+    tstate = tracker.init(gray, AW, AH, pending); tracking = true; pending = null; ctrl.reset();
+    $('trackHint').textContent = 'המעקב התחיל מיד. אם המסגרת לא מדויקת, הגדל או הקטן אותה, או הקש / צייר מסגרת חדשה.';
+    setChip();
+  }
+  function scaleBox(f) {
+    if (pending) { var cx = pending.x + pending.w / 2, cy = pending.y + pending.h / 2; pending = clampBox({ x: cx - pending.w * f / 2, y: cy - pending.h * f / 2, w: pending.w * f, h: pending.h * f }); }
+    else if (tracking && tstate && gray) {
+      var b = clampBox({ x: tstate.cx - tstate.w * f / 2, y: tstate.cy - tstate.h * f / 2, w: tstate.w * f, h: tstate.h * f });
+      tstate = tracker.init(gray, AW, AH, b);
+    }
+  }
+    $('btnGrow').onclick = function () { scaleBox(1.2); };
+  $('btnShrink').onclick = function () { scaleBox(0.83); };
+  $('btnCancel').onclick = function () { pending = null; stopTracking(); setArm(false); $('trackHint').textContent = 'הקש על אובייקט והמעקב מתחיל מיד, או גרור באצבע כדי לצייר מסגרת בעצמך.'; setChip(); };
+  $('arm').onchange = function (e) {
+    if (e.target.checked && !link.connected) { log('אין חיבור לגימבל. עבור ללשונית "אבחון" והתחבר.'); e.target.checked = false; return; }
+    setArm(e.target.checked);
+  };
+  $('stopAll').onclick = function () { setArm(false); stopTracking(); pending = null; manual.on = false; link.stop(); link.write(P.stickFrame(0, 0, 0)); setChip(); log('עצירה ידנית'); };
+  $('camBtn').onclick = function () { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+
+  /* ---------- לולאת עיבוד ---------- */
+  var lastProc = 0, lastTs = performance.now(), fps = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (video.readyState < 2 || !video.videoWidth) return;
+    if (ts - lastProc < 28) return;
+    var dt = (ts - lastProc) / 1000; lastProc = ts; fps = 0.9 * fps + 0.1 * (1 / Math.max(dt, 0.001));
+
+    var vw = video.videoWidth, vh = video.videoHeight;
+    AH = Math.round(AW * vh / vw);
+    if (ac.width !== AW || ac.height !== AH) { ac.width = AW; ac.height = AH; gray = null; if (tracking) stopTracking(); }
+    actx.drawImage(video, 0, 0, AW, AH);
+    var img = actx.getImageData(0, 0, AW, AH); lastRGBA = img.data;
+    gray = GT.toGray(img.data, AW * AH, gray);
+
+    if (tracking) tstate = tracker.update(gray);
+
+    // פקודות לגימבל
+    var out = { pan: 0, tilt: 0 };
+    if (tab === 'track' && tracking && tstate && !tstate.lost) {
+      var ex = (tstate.cx / AW - settings.aimX) * 2, ey = (tstate.cy / AH - settings.aimY) * 2;
+      ctrl.setConfig(settings);
+      out = ctrl.step(ex, ey, dt);
+      if (armed) link.set(out.tilt, out.pan);
+    } else if (tab === 'track') { ctrl.reset(); if (armed) link.stop(); }
+    if (tab === 'manual') { if (manual.on) link.set(manual.tilt, manual.pan); else link.stop(); }
+
+    // ציור
+    var cw = view.width, ch = view.height, s = Math.min(cw / vw, ch / vh);
+    rect = { w: vw * s, h: vh * s, x: (cw - vw * s) / 2, y: (ch - vh * s) / 2 };
+    vctx.fillStyle = '#000'; vctx.fillRect(0, 0, cw, ch);
+    vctx.drawImage(video, rect.x, rect.y, rect.w, rect.h);
+    var d = window.devicePixelRatio || 1, kx = rect.w / AW, ky = rect.h / AH;
+    function box(b, color, dash) {
+      vctx.lineWidth = 3 * d; vctx.strokeStyle = color; vctx.setLineDash(dash ? [10 * d, 6 * d] : []);
+      vctx.strokeRect(rect.x + b.x * kx, rect.y + b.y * ky, b.w * kx, b.h * ky);
+    }
+    // צלב כיוון + אזור מת
+    var ax = rect.x + settings.aimX * rect.w, ay = rect.y + settings.aimY * rect.h;
+    vctx.strokeStyle = '#ffffffaa'; vctx.lineWidth = 2 * d; vctx.setLineDash([]);
+    vctx.beginPath(); vctx.moveTo(ax - 14 * d, ay); vctx.lineTo(ax + 14 * d, ay); vctx.moveTo(ax, ay - 14 * d); vctx.lineTo(ax, ay + 14 * d); vctx.stroke();
+    vctx.setLineDash([4 * d, 6 * d]); vctx.strokeStyle = '#ffffff55';
+    vctx.strokeRect(ax - settings.deadzone * rect.w / 2, ay - settings.deadzone * rect.h / 2, settings.deadzone * rect.w, settings.deadzone * rect.h);
+    if (pending) box(pending, '#ffd400', true);
+    if (tracking && tstate) box(tstate, tstate.lost ? '#ff5c5c' : '#3ecf8e', tstate.lost);
+
+    var hud = 'fps ' + fps.toFixed(0);
+    if (tracking && tstate) hud += '  |  ' + (tstate.lost ? 'מטרה אבדה, מחפש...' : 'ביטחון ' + (tstate.score * 100).toFixed(0) + '%') + '  |  pan ' + out.pan.toFixed(2) + ' tilt ' + out.tilt.toFixed(2) + (armed ? ' >>' : ' (יבש)');
+    $('hud').textContent = hud;
+    setChipThrottled();
+  }
+  var lastChip = 0;
+  function setChipThrottled() { var n = performance.now(); if (n - lastChip > 300) { lastChip = n; setChip(); } }
+
+  /* ---------- ג'ויסטיק ידני ---------- */
+  (function () {
+    var pad = $('pad'), knob = $('knob');
+    function move(e) {
+      var r = pad.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      var x = (e.clientX - cx) / (r.width / 2), y = (e.clientY - cy) / (r.height / 2), m = Math.hypot(x, y);
+      if (m > 1) { x /= m; y /= m; }
+      knob.style.left = (68 + x * 68) + 'px'; knob.style.top = (68 + y * 68) + 'px';
+      var sp = parseFloat($('manualSpeed').value);
+      manual.pan = x * sp * (settings.invertPan ? -1 : 1); manual.tilt = -y * sp * (settings.invertTilt ? -1 : 1);
+    }
+    pad.addEventListener('pointerdown', function (e) { pad.setPointerCapture(e.pointerId); manual.on = true; move(e); });
+    pad.addEventListener('pointermove', function (e) { if (manual.on) move(e); });
+    function up() { manual.on = false; manual.pan = manual.tilt = 0; knob.style.left = '68px'; knob.style.top = '68px'; link.stop(); link.write(P.stickFrame(0, 0, 0)); }
+    pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+    $('manualSpeed').oninput = function (e) { $('o-manual').textContent = parseFloat(e.target.value).toFixed(2); };
+    $('btnCenter').onclick = async function () { if (!link.connected) { log('אין חיבור לגימבל'); return; } await link.write(P.centerFrame()); log('נשלחה פקודת מרכוז'); };
+  })();
+
+  /* ---------- לשוניות והגדרות ---------- */
+  document.querySelectorAll('nav button').forEach(function (b) {
+    b.onclick = function () {
+      tab = b.dataset.tab;
+      document.querySelectorAll('nav button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      document.querySelectorAll('.tab').forEach(function (s) { s.classList.toggle('on', s.id === 'tab-' + tab); });
+      link.stop(); manual.on = false; if (tab !== 'track') setArm(false);
+      setTimeout(resize, 30);
+    };
+  });
+
+  var sl = $('sliders');
+  SLIDERS.forEach(function (d) {
+    var w = document.createElement('div'); w.className = 'sl';
+    w.innerHTML = '<span>' + d.t + '</span><output></output><input type="range"><small>' + d.d + '</small>';
+    var inp = w.querySelector('input'), out = w.querySelector('output');
+    inp.min = d.min; inp.max = d.max; inp.step = d.step; inp.value = settings[d.k]; out.textContent = Number(settings[d.k]).toFixed(2);
+    inp.oninput = function () { settings[d.k] = parseFloat(inp.value); out.textContent = settings[d.k].toFixed(2); ctrl.setConfig(settings); saveSettings(); };
+    sl.appendChild(w);
+  });
+  ['invertPan', 'invertTilt', 'swapAxes'].forEach(function (k) {
+    $(k).checked = !!settings[k];
+    $(k).onchange = function (e) { settings[k] = e.target.checked; ctrl.setConfig(settings); saveSettings(); };
+  });
+  $('btnReset').onclick = function () { try { localStorage.removeItem('gt-settings'); } catch (e) {} location.reload(); };
+
+  $('btnConnect').onclick = link.connect;
+  $('btnDisconnect').onclick = link.disconnect;
+  document.querySelectorAll('[data-test]').forEach(function (b) { b.onclick = function () { link.test(b.dataset.test); }; });
+  $('btnPushOn').onclick = async function () { if (!link.connected) return log('אין חיבור'); var fs = P.pushFrames(true); for (var i = 0; i < fs.length; i++) await link.write(fs[i]); log('נשלחה בקשת טלמטריה'); };
+  $('btnPushOff').onclick = async function () { if (!link.connected) return log('אין חיבור'); var fs = P.pushFrames(false); for (var i = 0; i < fs.length; i++) await link.write(fs[i]); log('נשלחה בקשת כיבוי טלמטריה'); };
+  $('btnCopy').onclick = function () { try { navigator.clipboard.writeText(logLines.join('\n')); log('הלוג הועתק'); } catch (e) { log('לא ניתן להעתיק: ' + e.message); } };
+
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { setArm(false); link.stop(); link.write(P.stickFrame(0, 0, 0)); } });
+  window.addEventListener('pagehide', function () { link.stop(); });
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(function () { log('מוכן לעבודה ללא אינטרנט'); }).catch(function () {});
+
+  link.chip(); setChip(); startCamera(); requestAnimationFrame(frame);
+  log('האפליקציה נטענה. ' + (window.isSecureContext ? 'הקשר מאובטח' : 'אזהרה: הדף לא נטען מכתובת מאובטחת, מצלמה ו-Bluetooth לא יעבדו'));
+})();
