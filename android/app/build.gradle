@@ -26,5 +26,8 @@ android {
     lint { abortOnError false }
 }
 dependencies {
-    implementation 'com.github.jiangdongguo.AndroidUSBCamera:libausbc:3.2.7'
+    implementation('com.github.jiangdongguo.AndroidUSBCamera:libausbc:3.2.7') {
+        exclude group: 'com.gyf.immersionbar'
+        exclude group: 'com.zlc.glide'
+    }
 }
