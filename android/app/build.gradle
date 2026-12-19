@@ -26,5 +26,5 @@ android {
     lint { abortOnError false }
 }
 dependencies {
-    implementation 'com.github.jiangdongguo.AndroidUSBCamera:libausbc:3.3.3'
+    implementation 'com.github.jiangdongguo.AndroidUSBCamera:libausbc:3.2.7'
 }
