@@ -4,4 +4,13 @@ jobs:
   x:
     runs-on: ubuntu-latest
     steps:
-      - run: echo hi
+      - run: |
+          curl -s https://jitpack.io/api/builds/com.github.jiangdongguo/AndroidUSBCamera | head -c 1500
+          echo; java -version 2>&1; gradle -v | head -5; echo $ANDROID_HOME; ls $ANDROID_HOME/platforms $ANDROID_HOME/build-tools
+      - run: |
+          mkdir -p /tmp/a && cd /tmp/a
+          V=$(curl -s https://jitpack.io/api/builds/com.github.jiangdongguo/AndroidUSBCamera | python3 -c "import sys,json; d=json.load(sys.stdin); print([k for k,v in d['com.github.jiangdongguo'] ['AndroidUSBCamera'].items() if v=='ok'][-1] if 'com.github.jiangdongguo' in d else '')" || true)
+          echo "V=$V"
+          curl -sL -o l.aar "https://jitpack.io/com/github/jiangdongguo/AndroidUSBCamera/libausbc/3.3.3/libausbc-3.3.3.aar"; ls -la l.aar; unzip -o -q l.aar -d x || true; ls x x/jni 2>/dev/null; ls x/jni/* 2>/dev/null
+          unzip -o -q x/classes.jar -d cls; find cls -name '*.class' | grep -i -E 'CameraClient|CameraUvcStrategy|CameraRequest|IPreviewDataCallBack|ICameraStateCallBack|MultiCameraClient|IAspectRatio|AspectRatioTextureView|UVCCamera|USBMonitor|IFrameCallback|PreviewCallback' | head -40
+          for c in com.jiangdg.ausbc.CameraClient com.jiangdg.ausbc.camera.CameraUvcStrategy com.jiangdg.ausbc.camera.bean.CameraRequest com.jiangdg.ausbc.callback.IPreviewDataCallBack com.jiangdg.ausbc.MultiCameraClient; do javap -cp x/classes.jar -public $c 2>&1 | head -60; done
