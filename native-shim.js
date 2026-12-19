@@ -34,7 +34,9 @@
       var saved = null; try { saved = JSON.parse(localStorage.getItem('gt-lastdev')); } catch (e) {}
       var list = await new Promise(function (r) { scanResolve = r; Native.bleScan(); });
       if (!list.length) throw new Error('לא נמצאו מכשירים. ודא שהגימבל דלוק ושהבלוטות\' פעיל.');
-      var d = await pick(list);
+      var d = null;
+      if (saved) d = list.filter(function (x) { return x.addr === saved.addr; })[0] || null;
+      if (!d) d = await pick(list);
       try { localStorage.setItem('gt-lastdev', JSON.stringify(d)); } catch (e) {}
       devObj = mk(); devObj.name = d.name; devObj._addr = d.addr;
       devObj.gatt = {

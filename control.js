@@ -10,6 +10,7 @@
     smooth: 0.3,      // החלקת הפלט (0 = ללא, קרוב ל-1 = כבד)
     minKick: 0.0,     // תוספת מינימלית כדי לעבור את האזור המת של הגימבל עצמו
     maxAccel: 6.0,    // מגבלת שינוי מהירות בשנייה
+    lensFac: 1,       // 1 = עדשה רחבה; קטן מ-1 = עדשת טלה (סינון חזק ומהירות נמוכה יותר)
     invertPan: false, invertTilt: false, swapAxes: false,
     aimX: 0.5, aimY: 0.5
   };
@@ -20,7 +21,7 @@
   }
 
   Controller.prototype.reset = function () {
-    this.pan = 0; this.tilt = 0; this.pex = 0; this.pey = 0; this.dex = 0; this.dey = 0; this.hold = { x: false, y: false };
+    this.fx = null; this.fy = null; this.pan = 0; this.tilt = 0; this.pex = 0; this.pey = 0; this.dex = 0; this.dey = 0; this.hold = { x: false, y: false };
   };
 
   Controller.prototype.setConfig = function (cfg) { Object.assign(this.cfg, cfg); };
@@ -29,19 +30,25 @@
   Controller.prototype.step = function (ex, ey, dt) {
     var c = this.cfg;
     dt = Math.max(0.005, Math.min(0.2, dt || 0.033));
+    // סינון מדידה: בטלה מסננים חזק יותר כדי שרעידות של המסגרת לא יהפכו לתנועות גימבל
+    var lf = Math.max(0.2, Math.min(1, c.lensFac || 1)), al = 0.35 + 0.65 * lf;
+    if (this.fx === null) { this.fx = ex; this.fy = ey; } else { this.fx += al * (ex - this.fx); this.fy += al * (ey - this.fy); }
+    ex = this.fx; ey = this.fy;
     this.dex = 0.6 * this.dex + 0.4 * ((ex - this.pex) / dt);
     this.dey = 0.6 * this.dey + 0.4 * ((ey - this.pey) / dt);
     this.pex = ex; this.pey = ey;
 
-    var ux = this._axis(ex, this.dex, 'x', c), uy = this._axis(ey, this.dey, 'y', c);
+    var ce = Object.assign({}, c, { maxSpeed: c.maxSpeed * (0.4 + 0.6 * lf) });
+    var ux = this._axis(ex, this.dex, 'x', ce), uy = this._axis(ey, this.dey, 'y', ce);
     var pan = ux, tilt = -uy; // מטרה למטה בתמונה => הטיה למטה (ערוץ tilt חיובי = למעלה)
     if (c.swapAxes) { var t = pan; pan = -tilt; tilt = -t; }
     if (c.invertPan) pan = -pan;
     if (c.invertTilt) tilt = -tilt;
 
     var maxStep = c.maxAccel * dt;
-    this.pan = this._slew(this.pan, pan, maxStep, c.smooth);
-    this.tilt = this._slew(this.tilt, tilt, maxStep, c.smooth);
+    var sm = Math.min(0.85, c.smooth + (1 - lf) * 0.25);
+    this.pan = this._slew(this.pan, pan, maxStep, sm);
+    this.tilt = this._slew(this.tilt, tilt, maxStep, sm);
     return { pan: this.pan, tilt: this.tilt };
   };
 
@@ -64,6 +71,8 @@
     return cur + d;
   };
 
-  var api = { Controller: Controller, DEFAULTS: DEFAULTS };
+  /* מקדם עדשה: 24 מ"מ ומטה = 1, 85 מ"מ בערך 0.41 */
+  function lensFactor(lens) { return lens ? Math.max(0.3, Math.min(1, 35 / lens)) : 1; }
+  var api = { Controller: Controller, DEFAULTS: DEFAULTS, lensFactor: lensFactor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GimbalControl = api;
 })(typeof self !== 'undefined' ? self : globalThis);

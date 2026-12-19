@@ -35,7 +35,7 @@
     return { cx: cx, cy: cy, x: cx + (settings.aimX - 0.5) * frac, y: cy + (settings.aimY - 0.5) * frac * (9 / 16) * ratio };
   }
   /* שדה הראייה של הסוני כחלק מרוחב תמונת הטלפון בלי זום */
-  var camId = '';
+  var camId = (settings.camId !== undefined) ? settings.camId : (window.Native ? 'native-usb' : '');
   function extCam() { return !!camId; }
   function phoneFrac0() { return settings.lens ? (18 / settings.lens) / Math.tan(settings.phoneFov * Math.PI / 360) : 1; }
   function lensFrac0() {
@@ -187,7 +187,11 @@
       video.srcObject = stream; await video.play();
       log('מצלמה פעילה: ' + video.videoWidth + 'x' + video.videoHeight);
       await applyLensZoom(); listCams();
-    } catch (e) { log('שגיאת מצלמה: ' + e.message); $('hud').textContent = 'אין גישה למצלמה. אשר הרשאה ורענן.'; }
+    } catch (e) {
+      log('שגיאת מצלמה: ' + e.message);
+      if (camId) { log('חוזר למצלמת הטלפון.'); camId = ''; settings.camId = ''; saveSettings(); try { await startCamera(); } catch (e2) {} return; }
+      $('hud').textContent = 'אין גישה למצלמה. אשר הרשאה ורענן.';
+    }
   }
   /* זום מצלמת הטלפון לפי העדשה: קודם זום אמיתי של המצלמה, והשאר חיתוך דיגיטלי */
   var zoomTimer = null;
@@ -342,12 +346,12 @@
     } catch (e) {}
   }
   $('camSel').onchange = function (e) {
-    camId = e.target.value; stopTracking(); pending = null;
+    camId = e.target.value; settings.camId = camId; saveSettings(); stopTracking(); pending = null;
     log(camId ? 'מצלמה חיצונית: התמונה היא של הסוני, ללא זום והיסט. הטלפון לא צריך להיות על הגימבל.' : 'חזרה למצלמת הטלפון');
     startCamera();
   };
   $('btnRescan').onclick = function () { listCams(); };
-  $('camBtn').onclick = function () { camId = ''; facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+  $('camBtn').onclick = function () { camId = ''; settings.camId = ''; saveSettings(); facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
 
   /* ---------- לולאת עיבוד ---------- */
   var lastProc = 0, lastTs = performance.now(), fps = 0;
@@ -365,7 +369,7 @@
     var img = actx.getImageData(0, 0, AW, AH); lastRGBA = img.data;
     gray = GT.toGray(img.data, AW * AH, gray);
 
-    if (tracking) tstate = tracker.update(gray);
+    if (tracking) { var wasLost = tstate && tstate.lost; tstate = tracker.update(gray); if (tstate && tstate.lost !== wasLost) { try { navigator.vibrate && navigator.vibrate(tstate.lost ? [120, 60, 120] : 40); } catch (e) {} } }
     personTick(vw, vh, csx, csy, csw, csh);
 
     // פקודות לגימבל
@@ -374,7 +378,7 @@
       var aim0 = aimPoint(lensFrac(), AW / AH);
       var ex = (tstate.cx / AW - aim0.x) * 2, ey = (tstate.cy / AH - aim0.y) * 2;
       var zg = extCam() ? Math.max(1, 1 / phoneFrac0()) : Math.max(1, zTotal()), gf = extCam() ? phoneFrac0() : lensFrac();
-      ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.008, settings.deadzone * Math.min(1, gf)), kp: settings.kp / zg, kd: settings.kd / zg }));
+      ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.02, settings.deadzone * Math.min(1, gf)), kp: settings.kp / zg, kd: settings.kd / zg, lensFac: GC.lensFactor(settings.lens) }));
       out = ctrl.step(ex, ey, dt);
       if (armed) link.set(out.tilt, out.pan);
     } else if (tab === 'track') { ctrl.reset(); if (armed) link.stop(); }
@@ -485,6 +489,14 @@
     };
   });
   paintAim();
+  var PRESETS = {
+    gentle: { kp: 0.8, kd: 0.35, deadzone: 0.05, maxSpeed: 0.25, smooth: 0.5 },
+    normal: { kp: 1.3, kd: 0.25, deadzone: 0.04, maxSpeed: 0.4, smooth: 0.3 },
+    fast: { kp: 2.0, kd: 0.2, deadzone: 0.03, maxSpeed: 0.7, smooth: 0.15 }
+  };
+  document.querySelectorAll('[data-preset]').forEach(function (b) {
+    b.onclick = function () { Object.assign(settings, PRESETS[b.dataset.preset]); saveSettings(); log('הוגדרה רגישות: ' + b.textContent); location.reload(); };
+  });
   $('btnReset').onclick = function () { try { localStorage.removeItem('gt-settings'); } catch (e) {} location.reload(); };
 
   $('btnConnect').onclick = link.connect;

@@ -20,7 +20,10 @@ jobs:
           cp index.html app.js tracker.js control.js protocol.js person.js native-shim.js manifest.json icon-192.png icon-512.png $W/
           cp -r vendor models $W/
       - name: build
-        run: cd android && gradle --no-daemon assembleRelease
+        run: |
+          cd android
+          for i in 1 2 3 4; do gradle --no-daemon assembleRelease && exit 0; echo "retry $i"; sleep 45; done
+          exit 1
       - name: publish
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
