@@ -48,7 +48,7 @@
                 getPrimaryService: async function () {
                   return { getCharacteristic: async function (uuid) {
                     var c = mk();
-                    if (/fff4/.test(uuid)) { notifChar = c; c.startNotifications = async function () { return c; }; }
+                    if (/fff4/i.test(typeof uuid === 'number' ? uuid.toString(16) : String(uuid))) { notifChar = c; c.startNotifications = async function () { return c; }; }
                     else { c.writeValueWithoutResponse = async function (data) { var u = data instanceof Uint8Array ? data : new Uint8Array(data.buffer || data); if (!Native.bleWrite(toHex(u))) throw new Error('כתיבה נכשלה'); }; }
                     return c;
                   } };
