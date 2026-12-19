@@ -12,14 +12,21 @@
     { k: 'maxSpeed', t: 'מהירות מקסימלית', d: 'תקרה לבטיחות. התחל נמוך', min: 0.1, max: 1, step: 0.05 },
     { k: 'smooth', t: 'חלקות', d: 'גבוה = תנועה רכה יותר אך איטית להגיב', min: 0, max: 0.9, step: 0.05 },
     { k: 'minKick', t: 'דחיפה מינימלית', d: 'עוקף את האזור המת של הגימבל. הגדל אם הוא לא זז בשגיאות קטנות', min: 0, max: 0.4, step: 0.02 },
+    { k: 'phoneFov', t: 'שדה ראייה אופקי של הטלפון (מעלות)', d: 'בערך 70 במצלמה הראשית. קובע את גודל מסגרת הסוני בתצוגה', min: 50, max: 110, step: 1 },
     { k: 'aimX', t: 'נקודת כיוון אופקית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 },
     { k: 'aimY', t: 'נקודת כיוון אנכית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 }
   ];
-  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true });
+  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true, lens: 0, phoneFov: 70 });
   var settings = Object.assign({}, SAFE_DEFAULTS);
   try { var saved = JSON.parse(localStorage.getItem('gt-settings') || '{}'); Object.assign(settings, saved); } catch (e) {}
   function saveSettings() { try { localStorage.setItem('gt-settings', JSON.stringify(settings)); } catch (e) {} }
   var ctrl = new GC.Controller(settings);
+  var LENSES = [24, 35, 50, 75, 85];
+  /* החלק מרוחב תמונת הטלפון ש"הסוני" רואה (פרימה על פול-פריים, רוחב סנסור 36 מ"מ) */
+  function lensFrac() {
+    if (!settings.lens) return 1;
+    return (18 / settings.lens) / Math.tan(settings.phoneFov * Math.PI / 360);
+  }
 
   /* ---------- לוג ---------- */
   var logLines = [];
@@ -259,7 +266,7 @@
     var out = { pan: 0, tilt: 0 };
     if (tab === 'track' && tracking && tstate && !tstate.lost) {
       var ex = (tstate.cx / AW - settings.aimX) * 2, ey = (tstate.cy / AH - settings.aimY) * 2;
-      ctrl.setConfig(settings);
+      ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.008, settings.deadzone * Math.min(1, lensFrac())) }));
       out = ctrl.step(ex, ey, dt);
       if (armed) link.set(out.tilt, out.pan);
     } else if (tab === 'track') { ctrl.reset(); if (armed) link.stop(); }
@@ -280,7 +287,17 @@
     vctx.strokeStyle = '#ffffffaa'; vctx.lineWidth = 2 * d; vctx.setLineDash([]);
     vctx.beginPath(); vctx.moveTo(ax - 14 * d, ay); vctx.lineTo(ax + 14 * d, ay); vctx.moveTo(ax, ay - 14 * d); vctx.lineTo(ax, ay + 14 * d); vctx.stroke();
     vctx.setLineDash([4 * d, 6 * d]); vctx.strokeStyle = '#ffffff55';
-    vctx.strokeRect(ax - settings.deadzone * rect.w / 2, ay - settings.deadzone * rect.h / 2, settings.deadzone * rect.w, settings.deadzone * rect.h);
+    var dzf = settings.deadzone * Math.min(1, lensFrac());
+    vctx.strokeRect(ax - dzf * rect.w / 2, ay - dzf * rect.h / 2, dzf * rect.w, dzf * rect.h);
+    if (settings.lens) {
+      var fr = lensFrac(), sw = fr * rect.w, sh = sw * 9 / 16;
+      vctx.save(); vctx.beginPath(); vctx.rect(rect.x, rect.y, rect.w, rect.h); vctx.clip();
+      vctx.strokeStyle = '#4da3ff'; vctx.lineWidth = 2 * d; vctx.setLineDash([12 * d, 6 * d]);
+      vctx.strokeRect(ax - sw / 2, ay - sh / 2, sw, sh);
+      vctx.fillStyle = '#4da3ff'; vctx.font = (12 * d) + 'px sans-serif'; vctx.textAlign = 'left';
+      vctx.fillText('Sony ' + settings.lens + 'mm', Math.max(rect.x + 4 * d, ax - sw / 2 + 4 * d), Math.max(rect.y + 14 * d, ay - sh / 2 + 14 * d));
+      vctx.restore();
+    }
     if (pending) box(pending, '#ffd400', true);
     if (tracking && tstate) box(tstate, tstate.lost ? '#ff5c5c' : '#3ecf8e', tstate.lost);
 
@@ -321,6 +338,10 @@
       setTimeout(resize, 30);
     };
   });
+
+  function paintLens() { document.querySelectorAll('[data-lens]').forEach(function (b) { b.classList.toggle('on', parseInt(b.dataset.lens, 10) === (settings.lens || 0)); }); }
+  document.querySelectorAll('[data-lens]').forEach(function (b) { b.onclick = function () { settings.lens = parseInt(b.dataset.lens, 10); saveSettings(); paintLens(); }; });
+  paintLens();
 
   var sl = $('sliders');
   SLIDERS.forEach(function (d) {
