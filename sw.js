@@ -1,5 +1,5 @@
 /* שומר את כל קבצי האפליקציה במכשיר כדי שתעבוד ללא אינטרנט. */
-var CACHE = 'gimbal-tracker-v6';
+var CACHE = 'gimbal-tracker-v7';
 var FILES = ['./', './index.html', './app.js', './protocol.js', './tracker.js', './control.js', './person.js', './vendor/tf-core.min.js', './vendor/tf-backend-cpu.min.js', './vendor/tf-backend-webgl.min.js', './vendor/tf-converter.min.js', './models/movenet-multipose.json', './models/movenet-multipose.bin', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

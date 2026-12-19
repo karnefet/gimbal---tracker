@@ -35,8 +35,11 @@
     return { cx: cx, cy: cy, x: cx + (settings.aimX - 0.5) * frac, y: cy + (settings.aimY - 0.5) * frac * (9 / 16) * ratio };
   }
   /* שדה הראייה של הסוני כחלק מרוחב תמונת הטלפון בלי זום */
+  var camId = '';
+  function extCam() { return !!camId; }
+  function phoneFrac0() { return settings.lens ? (18 / settings.lens) / Math.tan(settings.phoneFov * Math.PI / 360) : 1; }
   function lensFrac0() {
-    if (!settings.lens) return 1;
+    if (extCam() || !settings.lens) return 1;
     return (18 / settings.lens) / Math.tan(settings.phoneFov * Math.PI / 360);
   }
   /* אותו חלק, אחרי הזום שהוחל (בזום מתאים הוא קרוב ל-1: הטלפון רואה כמו הסוני) */
@@ -177,18 +180,18 @@
   async function startCamera() {
     try {
       if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-      var base = { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } };
+      var base = camId ? { deviceId: { exact: camId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } };
       try { stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ zoom: true }, base), audio: false }); }
       catch (e0) { stream = await navigator.mediaDevices.getUserMedia({ video: base, audio: false }); }
       video.srcObject = stream; await video.play();
       log('מצלמה פעילה: ' + video.videoWidth + 'x' + video.videoHeight);
-      await applyLensZoom();
+      await applyLensZoom(); listCams();
     } catch (e) { log('שגיאת מצלמה: ' + e.message); $('hud').textContent = 'אין גישה למצלמה. אשר הרשאה ורענן.'; }
   }
   /* זום מצלמת הטלפון לפי העדשה: קודם זום אמיתי של המצלמה, והשאר חיתוך דיגיטלי */
   var zoomTimer = null;
   async function applyLensZoom() {
-    var target = (settings.lens && settings.autoZoom) ? Math.max(1, 1 / lensFrac0()) : 1;
+    var target = (!extCam() && settings.lens && settings.autoZoom) ? Math.max(1, 1 / lensFrac0()) : 1;
     var hw = 1, track = stream && stream.getVideoTracks && stream.getVideoTracks()[0], mode = 'ללא';
     if (track && track.getCapabilities) {
       var caps = track.getCapabilities();
@@ -329,7 +332,21 @@
     setArm(e.target.checked);
   };
   $('stopAll').onclick = function () { setArm(false); stopTracking(); pending = null; manual.on = false; link.stop(); link.write(P.stickFrame(0, 0, 0)); setChip(); log('עצירה ידנית'); };
-  $('camBtn').onclick = function () { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+  async function listCams() {
+    try {
+      var devs = (await navigator.mediaDevices.enumerateDevices()).filter(function (d) { return d.kind === 'videoinput'; }), sel = $('camSel');
+      sel.innerHTML = '<option value="">מצלמת הטלפון (אוטומטי)</option>';
+      devs.forEach(function (d, i) { var o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || ('מצלמה ' + (i + 1)); sel.appendChild(o); });
+      sel.value = camId; $('camNote').textContent = devs.length + ' מצלמות זוהו. מצלמה חיצונית (סוני) תופיע כאן אחרי חיבור כבל והפעלת USB Streaming.';
+    } catch (e) {}
+  }
+  $('camSel').onchange = function (e) {
+    camId = e.target.value; stopTracking(); pending = null;
+    log(camId ? 'מצלמה חיצונית: התמונה היא של הסוני, ללא זום והיסט. הטלפון לא צריך להיות על הגימבל.' : 'חזרה למצלמת הטלפון');
+    startCamera();
+  };
+  $('btnRescan').onclick = function () { listCams(); };
+  $('camBtn').onclick = function () { camId = ''; facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
 
   /* ---------- לולאת עיבוד ---------- */
   var lastProc = 0, lastTs = performance.now(), fps = 0;
@@ -355,8 +372,8 @@
     if (tab === 'track' && tracking && tstate && !tstate.lost) {
       var aim0 = aimPoint(lensFrac(), AW / AH);
       var ex = (tstate.cx / AW - aim0.x) * 2, ey = (tstate.cy / AH - aim0.y) * 2;
-      var zg = Math.max(1, zTotal());
-      ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.008, settings.deadzone * Math.min(1, lensFrac())), kp: settings.kp / zg, kd: settings.kd / zg }));
+      var zg = extCam() ? Math.max(1, 1 / phoneFrac0()) : Math.max(1, zTotal()), gf = extCam() ? phoneFrac0() : lensFrac();
+      ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.008, settings.deadzone * Math.min(1, gf)), kp: settings.kp / zg, kd: settings.kd / zg }));
       out = ctrl.step(ex, ey, dt);
       if (armed) link.set(out.tilt, out.pan);
     } else if (tab === 'track') { ctrl.reset(); if (armed) link.stop(); }

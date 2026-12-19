@@ -135,6 +135,9 @@ label.ck{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
     <section id="tab-set" class="tab">
       <p class="h">הסליידרים בסולם 1 עד 10: 1 הכי נמוך, 10 הכי גבוה.</p>
       <div id="sliders"></div>
+      <p class="h">מקור התמונה: אפשר לחבר את הסוני בכבל USB-C (USB Streaming) או דרך כרטיס לכידה, ולבחור אותו כאן. אז הטלפון לא צריך להיות על הגימבל, והעדשה נבחרת בכפתורי העדשה רק כדי לכוון את הרגישות.</p>
+      <div class="row"><select id="camSel"><option value="">מצלמת הטלפון (אוטומטי)</option></select><button id="btnRescan" class="b" type="button">סרוק מצלמות</button></div>
+      <p class="h" id="camNote"></p>
       <label class="ck"><input type="checkbox" id="invertPan"> הפוך פאן (ימין/שמאל)</label>
       <label class="ck"><input type="checkbox" id="invertTilt"> הפוך הטיה (למעלה/למטה)</label>
       <label class="ck"><input type="checkbox" id="swapAxes"> הטלפון מורכב לאורך (החלף צירים)</label>
