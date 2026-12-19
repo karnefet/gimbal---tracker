@@ -22,7 +22,7 @@ jobs:
       - name: build
         run: |
           cd android
-          for i in 1 2 3 4; do gradle --no-daemon assembleRelease && exit 0; echo "retry $i"; sleep 45; done
+          for i in 1 2 3; do gradle --no-daemon assembleRelease && exit 0; echo "retry $i"; sleep 45; done
           exit 1
       - name: publish
         env: { GH_TOKEN: '${{ github.token }}' }

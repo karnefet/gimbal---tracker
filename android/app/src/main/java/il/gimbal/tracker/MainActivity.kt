@@ -207,7 +207,7 @@ class MainActivity : Activity() {
             camView = tv
             root.addView(tv, FrameLayout.LayoutParams(8, 8).apply { leftMargin = 0; topMargin = 0 })
             tv.alpha = 0.02f
-            val req = CameraRequest.Builder().setPreviewWidth(w).setPreviewHeight(h).setRawPreviewData(false).create()
+            val req = CameraRequest.Builder().setPreviewWidth(w).setPreviewHeight(h).create()
             val client = CameraClient.newBuilder(this)
                 .setEnableGLES(true)
                 .setRawImage(false)
@@ -217,8 +217,10 @@ class MainActivity : Activity() {
                 .build()
             camClient = client
             client.addPreviewDataCallBack(object : IPreviewDataCallBack {
-                override fun onPreviewData(data: ByteArray?, width: Int, height: Int, format: IPreviewDataCallBack.DataFormat) {
+                override fun onPreviewData(data: ByteArray?, format: IPreviewDataCallBack.DataFormat) {
                     if (data == null) return
+                    val rq = camClient?.getCameraRequest()
+                    val width = rq?.previewWidth ?: w; val height = rq?.previewHeight ?: h
                     val now = System.currentTimeMillis()
                     if (now - lastFrame < 45) return
                     lastFrame = now
