@@ -1,0 +1,12 @@
+name: probe
+on: workflow_dispatch
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          B=https://jitpack.io/com/github/jiangdongguo/AndroidUSBCamera
+          for a in libuvc libnative libausbc; do for v in 3.3.3 3.3.2 3.3.1 3.3.0 3.2.9 3.2.7 3.2.5; do echo -n "$a $v: "; curl -s -o /dev/null -w "%{http_code}\n" $B/$a/$v/$a-$v.pom; done; done
+          curl -s "https://jitpack.io/api/builds/com.github.jiangdongguo/AndroidUSBCamera" | python3 -c "import sys,json; d=json.load(sys.stdin)['com.github.jiangdongguo']['AndroidUSBCamera']; print([k for k,v in d.items() if v=='ok'][-25:])"
+          curl -s https://jitpack.io/com/github/jiangdongguo/AndroidUSBCamera/libuvc/3.3.3/ | head -20
+          curl -s https://jitpack.io/com/github/jiangdongguo/AndroidUSBCamera/libuvc/maven-metadata.xml | head
