@@ -5,12 +5,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -s https://jitpack.io/api/builds/com.github.jiangdongguo/AndroidUSBCamera | head -c 1500
-          echo; java -version 2>&1; gradle -v | head -5; echo $ANDROID_HOME; ls $ANDROID_HOME/platforms $ANDROID_HOME/build-tools
-      - run: |
-          mkdir -p /tmp/a && cd /tmp/a
-          V=$(curl -s https://jitpack.io/api/builds/com.github.jiangdongguo/AndroidUSBCamera | python3 -c "import sys,json; d=json.load(sys.stdin); print([k for k,v in d['com.github.jiangdongguo'] ['AndroidUSBCamera'].items() if v=='ok'][-1] if 'com.github.jiangdongguo' in d else '')" || true)
-          echo "V=$V"
-          curl -sL -o l.aar "https://jitpack.io/com/github/jiangdongguo/AndroidUSBCamera/libausbc/3.3.3/libausbc-3.3.3.aar"; ls -la l.aar; unzip -o -q l.aar -d x || true; ls x x/jni 2>/dev/null; ls x/jni/* 2>/dev/null
-          unzip -o -q x/classes.jar -d cls; find cls -name '*.class' | grep -i -E 'CameraClient|CameraUvcStrategy|CameraRequest|IPreviewDataCallBack|ICameraStateCallBack|MultiCameraClient|IAspectRatio|AspectRatioTextureView|UVCCamera|USBMonitor|IFrameCallback|PreviewCallback' | head -40
-          for c in com.jiangdg.ausbc.CameraClient com.jiangdg.ausbc.camera.CameraUvcStrategy com.jiangdg.ausbc.camera.bean.CameraRequest com.jiangdg.ausbc.callback.IPreviewDataCallBack com.jiangdg.ausbc.MultiCameraClient; do javap -cp x/classes.jar -public $c 2>&1 | head -60; done
+          cd /tmp && mkdir a && cd a
+          curl -sL -o l.aar "https://jitpack.io/com/github/jiangdongguo/AndroidUSBCamera/libausbc/3.3.3/libausbc-3.3.3.aar"
+          curl -sL "https://jitpack.io/com/github/jiangdongguo/AndroidUSBCamera/libausbc/3.3.3/libausbc-3.3.3.pom" | grep -E "artifactId|version|groupId" | head -40
+          mkdir x && cd x && unzip -q ../l.aar; ls -la; cd ..
+          mkdir cls && cd cls && unzip -q ../x/classes.jar; cd ..
+          find cls -name '*.class' | grep -E 'jiangdg/ausbc/[A-Za-z]*\.class|CameraUvcStrategy|CameraRequest|IPreviewDataCallBack|ICameraStateCallBack|AspectRatioTextureView|IAspectRatio' | head -40
+          set +e
+          for c in com.jiangdg.ausbc.CameraClient com.jiangdg.ausbc.camera.CameraUvcStrategy com.jiangdg.ausbc.camera.bean.CameraRequest com.jiangdg.ausbc.callback.IPreviewDataCallBack com.jiangdg.ausbc.callback.ICameraStateCallBack com.jiangdg.ausbc.MultiCameraClient; do javap -cp x/classes.jar -public $c 2>&1 | head -70; done
+          javap -cp x/classes.jar -public 'com.jiangdg.ausbc.MultiCameraClient$Companion' 2>&1 | head; javap -cp x/classes.jar -public 'com.jiangdg.ausbc.camera.bean.CameraRequest$Builder' 2>&1|head -30; javap -cp x/classes.jar -public 'com.jiangdg.ausbc.CameraClient$Builder' 2>&1|head -40; javap -cp x/classes.jar -public 'com.jiangdg.ausbc.MultiCameraClient$Camera' 2>&1|head -60
