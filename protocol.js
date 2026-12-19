@@ -92,13 +92,39 @@
     return { pitch: pitch / 10, roll: w1 / 10, pan: w2 / 10 };
   }
 
+  /* הגימבל שולח כמה מסגרות באותה הודעה, ולפעמים מסגרת מפוצלת בין הודעות. המנתח הזה מרכיב אותן. */
+  function StreamParser() { this.buf = []; }
+  StreamParser.prototype.push = function (bytes) {
+    var out = [], b = this.buf;
+    for (var i = 0; i < bytes.length; i++) b.push(bytes[i]);
+    for (;;) {
+      while (b.length && b[0] !== 0x55) b.shift();
+      if (b.length < 4) break;
+      var len = b[1] | ((b[2] & 0x03) << 8);
+      if (len < 13 || len > 1000 || crc8([b[0], b[1], b[2]]) !== b[3]) { b.shift(); continue; }
+      if (b.length < len) break;
+      var frame = Uint8Array.from(b.slice(0, len)), f = parseFrame(frame);
+      if (f && f.ok) { f.raw = frame; out.push(f); b.splice(0, len); } else b.shift();
+    }
+    if (b.length > 4096) b.length = 0;
+    return out;
+  };
+
+  /* האם המסגרת מהגימבל דורשת תשובה (ביטים 5-6 של TYPE הם 2, כמו 0x40) */
+  function needsReply(f) { return !!f && f.ok && (f.type & 0x80) === 0 && ((f.type >> 5) & 0x03) === 2; }
+
+  /* תשובה כללית: אותו seq, cset, cid, מקור ויעד מוחלפים, TYPE=0x80, payload של קוד הצלחה 0 */
+  function ackFrame(f) {
+    return buildFrame({ src: f.dst, dst: f.src, type: 0x80, cset: f.cset, cid: f.cid, payload: [0x00], seq: f.seq });
+  }
+
   function hex(bytes) {
     return Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(' ');
   }
 
   var api = {
     crc8: crc8, crc16: crc16, buildFrame: buildFrame, stickValue: stickValue, stickFrame: stickFrame,
-    centerFrame: centerFrame, pushFrames: pushFrames, parseFrame: parseFrame, parseAttitude: parseAttitude, hex: hex,
+    centerFrame: centerFrame, pushFrames: pushFrames, parseFrame: parseFrame, parseAttitude: parseAttitude, hex: hex, StreamParser: StreamParser, needsReply: needsReply, ackFrame: ackFrame,
     UUID: { service: 0xfff0, notify: 0xfff4, write: 0xfff5 }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DJIProtocol = api;

@@ -15,7 +15,7 @@
     { k: 'aimX', t: 'נקודת כיוון אופקית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 },
     { k: 'aimY', t: 'נקודת כיוון אנכית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 }
   ];
-  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4 });
+  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true });
   var settings = Object.assign({}, SAFE_DEFAULTS);
   try { var saved = JSON.parse(localStorage.getItem('gt-settings') || '{}'); Object.assign(settings, saved); } catch (e) {}
   function saveSettings() { try { localStorage.setItem('gt-settings', JSON.stringify(settings)); } catch (e) {} }
@@ -32,44 +32,83 @@
 
   /* ---------- חיבור לגימבל ---------- */
   var link = {
-    dev: null, chr: null, notif: null, connected: false, chunk: false,
+    dev: null, chr: null, notif: null, connected: false, chunk: false, parser: new P.StreamParser(),
     cmd: { tilt: 0, roll: 0, pan: 0, active: false, ts: 0 }, wasActive: false, busy: false, sentCount: 0, lastLogT: 0,
+    connectedAt: 0, manualDisc: false, wasArmed: false, discAt: 0, reconnecting: false, acks: 0, queries: 0,
     chip: function () {
       var c = $('chipGim');
-      c.textContent = link.connected ? 'גימבל: מחובר' : 'גימבל: לא מחובר';
-      c.className = 'chip' + (link.connected ? ' ok' : '');
+      c.textContent = link.connected ? 'גימבל: מחובר' : (link.reconnecting ? 'גימבל: מתחבר מחדש...' : 'גימבל: לא מחובר');
+      c.className = 'chip' + (link.connected ? ' ok' : (link.reconnecting ? ' warn' : ''));
+    },
+    /* פותח חיבור GATT למכשיר שכבר נבחר, ומנוי להודעות */
+    open: async function () {
+      var server = await link.dev.gatt.connect();
+      var svc = await server.getPrimaryService(P.UUID.service);
+      link.chr = await svc.getCharacteristic(P.UUID.write);
+      link.notif = await svc.getCharacteristic(P.UUID.notify);
+      link.parser = new P.StreamParser();
+      link.notif.addEventListener('characteristicvaluechanged', link.onNotify);
+      await link.notif.startNotifications();
+      link.connected = true; link.connectedAt = performance.now(); link.reconnecting = false; link.acks = 0; link.queries = 0; link.chip();
     },
     connect: async function () {
       if (!navigator.bluetooth) { log('Web Bluetooth לא זמין. יש להשתמש ב-Chrome באנדרואיד, מכתובת https.'); return; }
       try {
         log('מחפש מכשירים...');
         link.dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [P.UUID.service] });
-        link.dev.addEventListener('gattserverdisconnected', function () {
-          link.connected = false; link.chip(); log('החיבור לגימבל נותק'); setArm(false);
-        });
+        if (!link.dev._gtBound) { link.dev._gtBound = true; link.dev.addEventListener('gattserverdisconnected', link.onDisconnected); }
+        link.manualDisc = false;
         log('מתחבר אל ' + (link.dev.name || 'מכשיר ללא שם') + '...');
-        var server = await link.dev.gatt.connect();
-        var svc = await server.getPrimaryService(P.UUID.service);
-        link.chr = await svc.getCharacteristic(P.UUID.write);
-        link.notif = await svc.getCharacteristic(P.UUID.notify);
-        link.notif.addEventListener('characteristicvaluechanged', link.onNotify);
-        await link.notif.startNotifications();
-        link.connected = true; link.chip(); log('מחובר. אפשר להריץ בדיקות תנועה.');
+        await link.open();
+        log('מחובר. אפשר להריץ בדיקות תנועה.');
       } catch (e) {
         link.connected = false; link.chip(); log('שגיאת חיבור: ' + (e && e.message ? e.message : e));
       }
     },
+    onDisconnected: function () {
+      var was = link.connected, secs = ((performance.now() - link.connectedAt) / 1000).toFixed(0);
+      link.connected = false; link.discAt = performance.now();
+      if (!was) { link.chip(); return; }
+      log('החיבור לגימבל נותק אחרי ' + secs + ' שניות (שאלות מהגימבל: ' + link.queries + ', תשובות שנשלחו: ' + link.acks + ')');
+      link.wasArmed = armed; setArm(false); link.stop();
+      if (!link.manualDisc && settings.autoReconnect) link.reconnect(); else link.chip();
+    },
+    reconnect: async function () {
+      if (link.reconnecting || !link.dev) return;
+      link.reconnecting = true; link.chip();
+      var waits = [1, 1, 2, 3, 5, 8, 8, 8];
+      for (var i = 0; i < waits.length && link.reconnecting && !link.manualDisc; i++) {
+        await new Promise(function (r) { setTimeout(r, waits[i] * 1000); });
+        if (link.manualDisc) break;
+        try {
+          log('מתחבר מחדש (ניסיון ' + (i + 1) + ')...');
+          await link.open();
+          log('חזר החיבור לגימבל.');
+          if (link.wasArmed && performance.now() - link.discAt < 40000) { setArm(true); log('חוזר לשלוח פקודות.'); }
+          return;
+        } catch (e) { log('ניסיון נכשל: ' + (e && e.message ? e.message : e)); }
+      }
+      link.reconnecting = false; link.chip(); log('לא הצלחתי להתחבר מחדש. לחץ "חבר גימבל".');
+    },
     disconnect: function () {
-      link.stop();
+      link.manualDisc = true; link.reconnecting = false; link.stop();
       try { if (link.dev && link.dev.gatt.connected) link.dev.gatt.disconnect(); } catch (e) {}
       link.connected = false; link.chip();
     },
     onNotify: function (ev) {
-      var b = new Uint8Array(ev.target.value.buffer);
-      var f = P.parseFrame(b), a = f && P.parseAttitude(f);
-      if (a) { $('att').textContent = 'זווית: פאן ' + a.pan.toFixed(1) + '°  הטיה ' + a.pitch.toFixed(1) + '°  גלגול ' + a.roll.toFixed(1) + '°'; return; }
-      var now = Date.now();
-      if (now - link.lastLogT > 400) { link.lastLogT = now; log('התקבל: ' + P.hex(b).slice(0, 90)); }
+      var v = ev.target.value, b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      var frames = link.parser.push(b);
+      for (var i = 0; i < frames.length; i++) {
+        var f = frames[i], a = P.parseAttitude(f);
+        if (a) { $('att').textContent = 'זווית: פאן ' + a.pan.toFixed(1) + '°  הטיה ' + a.pitch.toFixed(1) + '°  גלגול ' + a.roll.toFixed(1) + '°'; continue; }
+        if (P.needsReply(f)) {
+          link.queries++;
+          if (settings.answerQueries) {
+            link.write(P.ackFrame(f)).then(function (ok) { if (ok) link.acks++; });
+            if (link.queries <= 3) log('הגימבל שאל (מקור 0x' + f.src.toString(16) + ', ' + f.cset.toString(16) + '/' + f.cid.toString(16) + '), נשלחה תשובה');
+          }
+        }
+      }
     },
     write: async function (frame) {
       if (!link.connected || !link.chr) return false;
@@ -94,7 +133,7 @@
       var f = send ? P.stickFrame(c.tilt, c.roll, c.pan) : P.stickFrame(0, 0, 0);
       await link.write(f);
       link.sentCount++;
-      if (link.sentCount % 30 === 0 && send) log('נשלח: פאן ' + c.pan.toFixed(2) + ' הטיה ' + c.tilt.toFixed(2));
+      if (link.sentCount % 60 === 0 && send) log('נשלח: פאן ' + c.pan.toFixed(2) + ' הטיה ' + c.tilt.toFixed(2));
       link.wasActive = send;
       link.busy = false;
     },
@@ -122,7 +161,8 @@
       log('מצלמה פעילה: ' + video.videoWidth + 'x' + video.videoHeight);
     } catch (e) { log('שגיאת מצלמה: ' + e.message); $('hud').textContent = 'אין גישה למצלמה. אשר הרשאה ורענן.'; }
   }
-  try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {}
+  function keepAwake() { try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {} }
+  keepAwake();
 
   /* ---------- מעקב ---------- */
   var view = $('view'), vctx = view.getContext('2d');
@@ -291,7 +331,7 @@
     inp.oninput = function () { settings[d.k] = parseFloat(inp.value); out.textContent = settings[d.k].toFixed(2); ctrl.setConfig(settings); saveSettings(); };
     sl.appendChild(w);
   });
-  ['invertPan', 'invertTilt', 'swapAxes'].forEach(function (k) {
+  ['invertPan', 'invertTilt', 'swapAxes', 'autoReconnect', 'answerQueries'].forEach(function (k) {
     $(k).checked = !!settings[k];
     $(k).onchange = function (e) { settings[k] = e.target.checked; ctrl.setConfig(settings); saveSettings(); };
   });
@@ -304,7 +344,7 @@
   $('btnPushOff').onclick = async function () { if (!link.connected) return log('אין חיבור'); var fs = P.pushFrames(false); for (var i = 0; i < fs.length; i++) await link.write(fs[i]); log('נשלחה בקשת כיבוי טלמטריה'); };
   $('btnCopy').onclick = function () { try { navigator.clipboard.writeText(logLines.join('\n')); log('הלוג הועתק'); } catch (e) { log('לא ניתן להעתיק: ' + e.message); } };
 
-  document.addEventListener('visibilitychange', function () { if (document.hidden) { setArm(false); link.stop(); link.write(P.stickFrame(0, 0, 0)); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) keepAwake(); if (document.hidden) { setArm(false); link.stop(); link.write(P.stickFrame(0, 0, 0)); } });
   window.addEventListener('pagehide', function () { link.stop(); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(function () { log('מוכן לעבודה ללא אינטרנט'); }).catch(function () {});
