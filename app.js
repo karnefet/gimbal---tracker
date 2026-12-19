@@ -13,16 +13,23 @@
     { k: 'smooth', t: 'חלקות', d: 'גבוה = תנועה רכה יותר אך איטית להגיב', min: 0, max: 0.9, step: 0.05 },
     { k: 'minKick', t: 'דחיפה מינימלית', d: 'עוקף את האזור המת של הגימבל. הגדל אם הוא לא זז בשגיאות קטנות', min: 0, max: 0.4, step: 0.02 },
     { k: 'phoneFov', t: 'שדה ראייה אופקי של הטלפון (מעלות)', d: 'בערך 70 במצלמה הראשית. קובע את גודל מסגרת הסוני בתצוגה', min: 50, max: 110, step: 1 },
-    { k: 'aimX', t: 'נקודת כיוון אופקית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 },
-    { k: 'aimY', t: 'נקודת כיוון אנכית', d: '0.5 = אמצע', min: 0.2, max: 0.8, step: 0.01 }
+    { k: 'aimX', t: 'מיקום המטרה בפריים הסוני (אופקי)', d: '0.5 = אמצע, 0.33 = שליש שמאלי, 0.67 = שליש ימני', min: 0.1, max: 0.9, step: 0.01 },
+    { k: 'aimY', t: 'מיקום המטרה בפריים הסוני (אנכי)', d: '0.5 = אמצע, 0.4 = קצת גבוה יותר בפריים', min: 0.1, max: 0.9, step: 0.01 },
+    { k: 'offX', t: 'כיול מסגרת הסוני: הזזה אופקית', d: 'אם המסגרת הכחולה לא מתאימה למה שהסוני רואה', min: -0.25, max: 0.25, step: 0.01 },
+    { k: 'offY', t: 'כיול מסגרת הסוני: הזזה אנכית', d: 'כנ"ל, למעלה ולמטה', min: -0.25, max: 0.25, step: 0.01 }
   ];
-  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true, lens: 0, phoneFov: 70 });
+  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true, lens: 0, phoneFov: 70, aimX: 0.5, aimY: 0.5, offX: 0, offY: 0 });
   var settings = Object.assign({}, SAFE_DEFAULTS);
   try { var saved = JSON.parse(localStorage.getItem('gt-settings') || '{}'); Object.assign(settings, saved); } catch (e) {}
   function saveSettings() { try { localStorage.setItem('gt-settings', JSON.stringify(settings)); } catch (e) {} }
   var ctrl = new GC.Controller(settings);
   var LENSES = [24, 35, 50, 75, 85];
   /* החלק מרוחב תמונת הטלפון ש"הסוני" רואה (פרימה על פול-פריים, רוחב סנסור 36 מ"מ) */
+  /* נקודת הכיוון בקואורדינטות מנורמלות של תמונת הטלפון: מרכז מסגרת הסוני + מיקום המטרה בתוכה */
+  function aimPoint(frac, ratio) {
+    var cx = 0.5 + settings.offX, cy = 0.5 + settings.offY;
+    return { cx: cx, cy: cy, x: cx + (settings.aimX - 0.5) * frac, y: cy + (settings.aimY - 0.5) * frac * (9 / 16) * ratio };
+  }
   function lensFrac() {
     if (!settings.lens) return 1;
     return (18 / settings.lens) / Math.tan(settings.phoneFov * Math.PI / 360);
@@ -193,7 +200,21 @@
     $('btnGrow').disabled = !(pending || tracking); $('btnShrink').disabled = !(pending || tracking);
     $('btnCancel').disabled = !(pending || tracking);
   }
-  function setArm(v) { armed = v; $('arm').checked = v; if (!v) link.stop(); setChip(); }
+  function setArm(v) { armed = v; $('arm').checked = v; if (!v) link.stop(); paintFsArm(); setChip(); }
+  function paintFsArm() { var b = $('fsArmBtn'); b.classList.toggle('on', armed); b.textContent = armed ? 'שליחה לגימבל: פעילה' : 'שליחה לגימבל: כבויה'; }
+  $('fsArmBtn').onclick = function () {
+    if (!armed && !link.connected) { log('אין חיבור לגימבל. צא ממסך מלא ועבור ללשונית "אבחון".'); return; }
+    setArm(!armed);
+  };
+  function setFull(on) {
+    document.body.classList.toggle('full', on);
+    $('fsBtn').textContent = on ? 'יציאה' : 'מסך מלא';
+    if (on) { document.querySelector('nav button[data-tab=track]').click(); try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(function () {}); } catch (e) {} }
+    else { try { if (document.fullscreenElement) document.exitFullscreen().catch(function () {}); } catch (e) {} }
+    setTimeout(resize, 60); setTimeout(resize, 400);
+  }
+  $('fsBtn').onclick = function () { setFull(!document.body.classList.contains('full')); };
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && document.body.classList.contains('full')) setFull(false); });
 
   function toAnalysis(px, py) {
     var d = window.devicePixelRatio || 1, r = view.getBoundingClientRect();
@@ -265,7 +286,8 @@
     // פקודות לגימבל
     var out = { pan: 0, tilt: 0 };
     if (tab === 'track' && tracking && tstate && !tstate.lost) {
-      var ex = (tstate.cx / AW - settings.aimX) * 2, ey = (tstate.cy / AH - settings.aimY) * 2;
+      var aim0 = aimPoint(lensFrac(), AW / AH);
+      var ex = (tstate.cx / AW - aim0.x) * 2, ey = (tstate.cy / AH - aim0.y) * 2;
       ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.008, settings.deadzone * Math.min(1, lensFrac())) }));
       out = ctrl.step(ex, ey, dt);
       if (armed) link.set(out.tilt, out.pan);
@@ -283,7 +305,8 @@
       vctx.strokeRect(rect.x + b.x * kx, rect.y + b.y * ky, b.w * kx, b.h * ky);
     }
     // צלב כיוון + אזור מת
-    var ax = rect.x + settings.aimX * rect.w, ay = rect.y + settings.aimY * rect.h;
+    var aimN = aimPoint(lensFrac(), AW / AH);
+    var ax = rect.x + aimN.x * rect.w, ay = rect.y + aimN.y * rect.h, scx = rect.x + aimN.cx * rect.w, scy = rect.y + aimN.cy * rect.h;
     vctx.strokeStyle = '#ffffffaa'; vctx.lineWidth = 2 * d; vctx.setLineDash([]);
     vctx.beginPath(); vctx.moveTo(ax - 14 * d, ay); vctx.lineTo(ax + 14 * d, ay); vctx.moveTo(ax, ay - 14 * d); vctx.lineTo(ax, ay + 14 * d); vctx.stroke();
     vctx.setLineDash([4 * d, 6 * d]); vctx.strokeStyle = '#ffffff55';
@@ -293,9 +316,9 @@
       var fr = lensFrac(), sw = fr * rect.w, sh = sw * 9 / 16;
       vctx.save(); vctx.beginPath(); vctx.rect(rect.x, rect.y, rect.w, rect.h); vctx.clip();
       vctx.strokeStyle = '#4da3ff'; vctx.lineWidth = 2 * d; vctx.setLineDash([12 * d, 6 * d]);
-      vctx.strokeRect(ax - sw / 2, ay - sh / 2, sw, sh);
+      vctx.strokeRect(scx - sw / 2, scy - sh / 2, sw, sh);
       vctx.fillStyle = '#4da3ff'; vctx.font = (12 * d) + 'px sans-serif'; vctx.textAlign = 'left';
-      vctx.fillText('Sony ' + settings.lens + 'mm', Math.max(rect.x + 4 * d, ax - sw / 2 + 4 * d), Math.max(rect.y + 14 * d, ay - sh / 2 + 14 * d));
+      vctx.fillText('Sony ' + settings.lens + 'mm', Math.max(rect.x + 4 * d, scx - sw / 2 + 4 * d), Math.max(rect.y + 14 * d, scy - sh / 2 + 14 * d));
       vctx.restore();
     }
     if (pending) box(pending, '#ffd400', true);
@@ -343,19 +366,28 @@
   document.querySelectorAll('[data-lens]').forEach(function (b) { b.onclick = function () { settings.lens = parseInt(b.dataset.lens, 10); saveSettings(); paintLens(); }; });
   paintLens();
 
+  var sliderEls = {};
   var sl = $('sliders');
   SLIDERS.forEach(function (d) {
     var w = document.createElement('div'); w.className = 'sl';
     w.innerHTML = '<span>' + d.t + '</span><output></output><input type="range"><small>' + d.d + '</small>';
-    var inp = w.querySelector('input'), out = w.querySelector('output');
+    var inp = w.querySelector('input'), out = w.querySelector('output'); sliderEls[d.k] = { inp: inp, out: out };
     inp.min = d.min; inp.max = d.max; inp.step = d.step; inp.value = settings[d.k]; out.textContent = Number(settings[d.k]).toFixed(2);
-    inp.oninput = function () { settings[d.k] = parseFloat(inp.value); out.textContent = settings[d.k].toFixed(2); ctrl.setConfig(settings); saveSettings(); };
+    inp.oninput = function () { settings[d.k] = parseFloat(inp.value); out.textContent = settings[d.k].toFixed(2); ctrl.setConfig(settings); saveSettings(); if (d.k === 'aimX') paintAim(); };
     sl.appendChild(w);
   });
   ['invertPan', 'invertTilt', 'swapAxes', 'autoReconnect', 'answerQueries'].forEach(function (k) {
     $(k).checked = !!settings[k];
     $(k).onchange = function (e) { settings[k] = e.target.checked; ctrl.setConfig(settings); saveSettings(); };
   });
+  function paintAim() { document.querySelectorAll('[data-aim]').forEach(function (b) { b.classList.toggle('on', Math.abs(parseFloat(b.dataset.aim) - settings.aimX) < 0.02); }); }
+  document.querySelectorAll('[data-aim]').forEach(function (b) {
+    b.onclick = function () {
+      settings.aimX = parseFloat(b.dataset.aim); saveSettings(); paintAim();
+      var e = sliderEls.aimX; if (e) { e.inp.value = settings.aimX; e.out.textContent = settings.aimX.toFixed(2); }
+    };
+  });
+  paintAim();
   $('btnReset').onclick = function () { try { localStorage.removeItem('gt-settings'); } catch (e) {} location.reload(); };
 
   $('btnConnect').onclick = link.connect;

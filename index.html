@@ -19,6 +19,13 @@ header h1{font-size:15px;margin:0;flex:1}
 .chip.ok{background:#12372a;color:var(--ok)}.chip.warn{background:#3d2c0c;color:var(--warn)}.chip.bad{background:#40191b;color:var(--bad)}
 #stage{position:relative;flex:1;min-height:120px;background:#000;touch-action:none}
 #view{position:absolute;inset:0;width:100%;height:100%}
+body.full header,body.full #panel,body.full nav{display:none}
+body.full #stage{position:fixed;inset:0;z-index:5;min-height:0}
+#fsBtn{position:absolute;top:52px;left:8px;background:#000a;border:1px solid #fff4;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px}
+#fsArmBtn{display:none;position:absolute;bottom:34px;right:8px;border:0;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;font-size:14px;background:#2a3340}
+body.full #fsArmBtn{display:block}
+#fsArmBtn.on{background:#1f8a5b}
+body.full #hud{bottom:8px}
 #hud{position:absolute;right:8px;bottom:8px;left:8px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;direction:ltr;text-align:left}
 #camBtn{position:absolute;top:8px;left:8px;background:#000a;border:1px solid #fff4;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px}
 #stopAll{position:absolute;top:8px;right:8px;background:#b3262b;border:0;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700;font-size:14px}
@@ -57,7 +64,9 @@ label.ck{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
   <div id="stage">
     <canvas id="view"></canvas>
     <button id="camBtn" type="button">החלף מצלמה</button>
+    <button id="fsBtn" type="button">מסך מלא</button>
     <button id="stopAll" type="button">עצור הכול</button>
+    <button id="fsArmBtn" type="button">שליחה לגימבל: כבויה</button>
     <div id="hud"></div>
   </div>
 
@@ -71,6 +80,9 @@ label.ck{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
       </div>
       <div class="row"><span class="h">עדשת הסוני:</span>
         <button class="b lens" data-lens="24" type="button">24</button><button class="b lens" data-lens="35" type="button">35</button><button class="b lens" data-lens="50" type="button">50</button><button class="b lens" data-lens="75" type="button">75</button><button class="b lens" data-lens="85" type="button">85</button><button class="b lens" data-lens="0" type="button">ללא</button>
+      </div>
+      <div class="row"><span class="h">מיקום המטרה בפריים:</span>
+        <button class="b lens" data-aim="0.33" type="button">שליש שמאלי</button><button class="b lens" data-aim="0.5" type="button">מרכז</button><button class="b lens" data-aim="0.67" type="button">שליש ימני</button>
       </div>
       <p class="h">המסגרת הכחולה בתצוגה היא מה שהסוני רואה בפריים (לפי העדשה). בעדשה ארוכה האזור המת קטן יותר, כדי שהמטרה תישאר מרוכזת בפריים שלך.</p>
       <label class="ck"><input type="checkbox" id="arm"> שלח פקודות לגימבל (מסומן = הגימבל יזוז)</label>
