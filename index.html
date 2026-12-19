@@ -24,6 +24,13 @@ body.full #stage{position:fixed;inset:0;z-index:5;min-height:0}
 #fsBtn{position:absolute;top:52px;left:8px;background:#000a;border:1px solid #fff4;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px}
 #fsArmBtn{display:none;position:absolute;bottom:34px;right:8px;border:0;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;font-size:14px;background:#2a3340}
 body.full #fsArmBtn{display:block}
+#fsAim{display:none;position:absolute;bottom:34px;left:8px;gap:6px}
+body.full #fsAim{display:flex}
+#fsAim button{background:#000b;border:1px solid #fff5;color:#fff;border-radius:10px;padding:10px 10px;font-size:13px}
+#fsAim button.on{background:var(--acc);color:#04121f;font-weight:700}
+#fsPersonBtn{display:none;position:absolute;top:92px;left:8px;background:#000a;border:1px solid #fff4;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px}
+body.full #fsPersonBtn{display:block}
+#fsPersonBtn.on{background:var(--acc);color:#04121f;font-weight:700}
 #fsArmBtn.on{background:#1f8a5b}
 body.full #hud{bottom:8px}
 #hud{position:absolute;right:8px;bottom:8px;left:8px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;direction:ltr;text-align:left}
@@ -65,13 +72,17 @@ label.ck{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
     <canvas id="view"></canvas>
     <button id="camBtn" type="button">החלף מצלמה</button>
     <button id="fsBtn" type="button">מסך מלא</button>
+    <button id="fsPersonBtn" type="button">סמן בן אדם: כבוי</button>
     <button id="stopAll" type="button">עצור הכול</button>
     <button id="fsArmBtn" type="button">שליחה לגימבל: כבויה</button>
+    <div id="fsAim"><button data-aim="0.33" type="button">שליש שמאלי</button><button data-aim="0.5" type="button">מרכז</button><button data-aim="0.67" type="button">שליש ימני</button></div>
     <div id="hud"></div>
   </div>
 
   <div id="panel">
     <section id="tab-track" class="tab on">
+      <label class="ck"><input type="checkbox" id="personMode"> סמן בן אדם אוטומטית: האפליקציה מזהה אדם בתמונה ועוקבת אחריו (לצילום עצמי עם חצובה)</label>
+      <p class="h" id="personStatus"></p>
       <p class="h" id="trackHint">הקש על אובייקט והמעקב מתחיל מיד, או גרור באצבע כדי לצייר מסגרת בעצמך. אפשר לבחור כל דבר: אדם, כדור, כוס, רכב.</p>
       <div class="row">
         <button id="btnGrow" class="b" type="button" disabled>הגדל מסגרת</button>
@@ -122,10 +133,12 @@ label.ck{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
     </section>
 
     <section id="tab-set" class="tab">
+      <p class="h">הסליידרים בסולם 1 עד 10: 1 הכי נמוך, 10 הכי גבוה.</p>
       <div id="sliders"></div>
       <label class="ck"><input type="checkbox" id="invertPan"> הפוך פאן (ימין/שמאל)</label>
       <label class="ck"><input type="checkbox" id="invertTilt"> הפוך הטיה (למעלה/למטה)</label>
       <label class="ck"><input type="checkbox" id="swapAxes"> הטלפון מורכב לאורך (החלף צירים)</label>
+      <label class="ck"><input type="checkbox" id="autoZoom"> זום אוטומטי של מצלמת הטלפון לפי העדשה (המטרה נראית גדולה כמו בסוני)</label>
       <label class="ck"><input type="checkbox" id="autoReconnect"> התחבר מחדש אוטומטית אחרי ניתוק</label>
       <label class="ck"><input type="checkbox" id="answerQueries"> ענה לשאלות של הגימבל (ניסיוני, עשוי למנוע ניתוקים)</label>
       <div class="row"><button id="btnReset" class="b" type="button">אפס הגדרות</button></div>
@@ -143,6 +156,7 @@ label.ck{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
 <script src="protocol.js"></script>
 <script src="tracker.js"></script>
 <script src="control.js"></script>
+<script src="person.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

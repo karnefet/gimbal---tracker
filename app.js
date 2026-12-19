@@ -6,19 +6,20 @@
 
   /* ---------- הגדרות ---------- */
   var SLIDERS = [
-    { k: 'kp', t: 'רגישות', d: 'כמה חזק הגימבל מגיב לסטייה', min: 0.3, max: 3, step: 0.05 },
-    { k: 'kd', t: 'הרגעה', d: 'מונע תנודות כשמגדילים את הרגישות', min: 0, max: 1, step: 0.05 },
-    { k: 'deadzone', t: 'אזור מת באמצע', d: 'בתוך האזור הזה הגימבל לא זז', min: 0, max: 0.15, step: 0.01 },
-    { k: 'maxSpeed', t: 'מהירות מקסימלית', d: 'תקרה לבטיחות. התחל נמוך', min: 0.1, max: 1, step: 0.05 },
-    { k: 'smooth', t: 'חלקות', d: 'גבוה = תנועה רכה יותר אך איטית להגיב', min: 0, max: 0.9, step: 0.05 },
-    { k: 'minKick', t: 'דחיפה מינימלית', d: 'עוקף את האזור המת של הגימבל. הגדל אם הוא לא זז בשגיאות קטנות', min: 0, max: 0.4, step: 0.02 },
+    { k: 'kp', t: 'רגישות', d: 'כמה חזק הגימבל מגיב לסטייה', min: 0.3, max: 3, step: 0.05 , s10: true },
+    { k: 'kd', t: 'הרגעה', d: 'מונע תנודות כשמגדילים את הרגישות', min: 0, max: 1, step: 0.05 , s10: true },
+    { k: 'deadzone', t: 'אזור מת באמצע', d: 'בתוך האזור הזה הגימבל לא זז', min: 0, max: 0.15, step: 0.01 , s10: true },
+    { k: 'maxSpeed', t: 'מהירות מקסימלית', d: 'תקרה לבטיחות. התחל נמוך', min: 0.1, max: 1, step: 0.05 , s10: true },
+    { k: 'smooth', t: 'חלקות', d: 'גבוה = תנועה רכה יותר אך איטית להגיב', min: 0, max: 0.9, step: 0.05 , s10: true },
+    { k: 'minKick', t: 'דחיפה מינימלית', d: 'עוקף את האזור המת של הגימבל. הגדל אם הוא לא זז בשגיאות קטנות', min: 0, max: 0.4, step: 0.02 , s10: true },
+    { k: 'boxScale', t: 'גודל מסגרת בהקשה', d: 'כמה גדולה המסגרת כשמקישים על אובייקט. קטן = נועל על פרט מובחן', min: 0.3, max: 1.2, s10: true },
     { k: 'phoneFov', t: 'שדה ראייה אופקי של הטלפון (מעלות)', d: 'בערך 70 במצלמה הראשית. קובע את גודל מסגרת הסוני בתצוגה', min: 50, max: 110, step: 1 },
     { k: 'aimX', t: 'מיקום המטרה בפריים הסוני (אופקי)', d: '0.5 = אמצע, 0.33 = שליש שמאלי, 0.67 = שליש ימני', min: 0.1, max: 0.9, step: 0.01 },
     { k: 'aimY', t: 'מיקום המטרה בפריים הסוני (אנכי)', d: '0.5 = אמצע, 0.4 = קצת גבוה יותר בפריים', min: 0.1, max: 0.9, step: 0.01 },
     { k: 'offX', t: 'כיול מסגרת הסוני: הזזה אופקית', d: 'אם המסגרת הכחולה לא מתאימה למה שהסוני רואה', min: -0.25, max: 0.25, step: 0.01 },
     { k: 'offY', t: 'כיול מסגרת הסוני: הזזה אנכית', d: 'כנ"ל, למעלה ולמטה', min: -0.25, max: 0.25, step: 0.01 }
   ];
-  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true, lens: 0, phoneFov: 70, aimX: 0.5, aimY: 0.5, offX: 0, offY: 0 });
+  var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true, lens: 0, phoneFov: 72, autoZoom: true, boxScale: 0.6, aimX: 0.5, aimY: 0.5, offX: 0, offY: 0 });
   var settings = Object.assign({}, SAFE_DEFAULTS);
   try { var saved = JSON.parse(localStorage.getItem('gt-settings') || '{}'); Object.assign(settings, saved); } catch (e) {}
   function saveSettings() { try { localStorage.setItem('gt-settings', JSON.stringify(settings)); } catch (e) {} }
@@ -26,14 +27,20 @@
   var LENSES = [24, 35, 50, 75, 85];
   /* החלק מרוחב תמונת הטלפון ש"הסוני" רואה (פרימה על פול-פריים, רוחב סנסור 36 מ"מ) */
   /* נקודת הכיוון בקואורדינטות מנורמלות של תמונת הטלפון: מרכז מסגרת הסוני + מיקום המטרה בתוכה */
+  var zoom = { hw: 1, dig: 1 };
+  function zTotal() { return zoom.hw * zoom.dig; }
+  function clamp01(v) { return Math.max(0.1, Math.min(0.9, v)); }
   function aimPoint(frac, ratio) {
-    var cx = 0.5 + settings.offX, cy = 0.5 + settings.offY;
+    var cx = clamp01(0.5 + settings.offX * zTotal()), cy = clamp01(0.5 + settings.offY * zTotal());
     return { cx: cx, cy: cy, x: cx + (settings.aimX - 0.5) * frac, y: cy + (settings.aimY - 0.5) * frac * (9 / 16) * ratio };
   }
-  function lensFrac() {
+  /* שדה הראייה של הסוני כחלק מרוחב תמונת הטלפון בלי זום */
+  function lensFrac0() {
     if (!settings.lens) return 1;
     return (18 / settings.lens) / Math.tan(settings.phoneFov * Math.PI / 360);
   }
+  /* אותו חלק, אחרי הזום שהוחל (בזום מתאים הוא קרוב ל-1: הטלפון רואה כמו הסוני) */
+  function lensFrac() { return lensFrac0() * zTotal(); }
 
   /* ---------- לוג ---------- */
   var logLines = [];
@@ -170,11 +177,35 @@
   async function startCamera() {
     try {
       if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      var base = { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } };
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ zoom: true }, base), audio: false }); }
+      catch (e0) { stream = await navigator.mediaDevices.getUserMedia({ video: base, audio: false }); }
       video.srcObject = stream; await video.play();
       log('מצלמה פעילה: ' + video.videoWidth + 'x' + video.videoHeight);
+      await applyLensZoom();
     } catch (e) { log('שגיאת מצלמה: ' + e.message); $('hud').textContent = 'אין גישה למצלמה. אשר הרשאה ורענן.'; }
   }
+  /* זום מצלמת הטלפון לפי העדשה: קודם זום אמיתי של המצלמה, והשאר חיתוך דיגיטלי */
+  var zoomTimer = null;
+  async function applyLensZoom() {
+    var target = (settings.lens && settings.autoZoom) ? Math.max(1, 1 / lensFrac0()) : 1;
+    var hw = 1, track = stream && stream.getVideoTracks && stream.getVideoTracks()[0], mode = 'ללא';
+    if (track && track.getCapabilities) {
+      var caps = track.getCapabilities();
+      if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+        var z = Math.min(caps.zoom.max, Math.max(caps.zoom.min, target));
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: z }] });
+          await new Promise(function (r) { setTimeout(r, 350); });
+          var st = track.getSettings(); hw = st.zoom || z; mode = 'זום מצלמה';
+        } catch (e) { log('זום מצלמה נכשל: ' + e.message); }
+      } else if (target > 1) { log('המצלמה לא חושפת זום לדפדפן, משתמש בחיתוך דיגיטלי.'); }
+    }
+    zoom.hw = hw; zoom.dig = Math.max(1, target / hw);
+    if (settings.lens) log('עדשה ' + settings.lens + ' מ"מ: זום יעד ' + target.toFixed(2) + 'x (מצלמה ' + hw.toFixed(2) + 'x' + (zoom.dig > 1.02 ? ' + חיתוך דיגיטלי ' + zoom.dig.toFixed(2) + 'x' : '') + ')');
+    else if (hw !== 1 || zoom.dig !== 1) log('זום חזר ל-1x');
+  }
+  function lensChanged() { stopTracking(); pending = null; setChip(); clearTimeout(zoomTimer); zoomTimer = setTimeout(applyLensZoom, 150); log('המעקב אופס בגלל שינוי זום. בחר מטרה מחדש.'); }
   function keepAwake() { try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {} }
   keepAwake();
 
@@ -236,11 +267,45 @@
     if (Math.hypot(d.x1 - d.x0, d.y1 - d.y0) > 14) {
       pending = clampBox({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
     } else if (lastRGBA) {
-      pending = clampBox(GT.proposeBox(lastRGBA, AW, AH, a.x, a.y));
+      var pb = GT.proposeBox(lastRGBA, AW, AH, a.x, a.y), bs = settings.boxScale || 1, pcx = pb.x + pb.w / 2, pcy = pb.y + pb.h / 2;
+      pending = clampBox({ x: pcx - pb.w * bs / 2, y: pcy - pb.h * bs / 2, w: pb.w * bs, h: pb.h * bs });
     }
     if (pending) { stopTracking(); startTracking(); }
     setChip();
   });
+
+  /* ---- זיהוי בן אדם אוטומטי (רק כשהמשתמש סימן) ---- */
+  var personOn = false, detector = null, detLoading = false, lastDet = 0, detBusy = false;
+  function personStatus(t) { var el = $('personStatus'); if (el) el.textContent = t; }
+  function paintPerson() { $('personMode').checked = personOn; var b = $('fsPersonBtn'); b.classList.toggle('on', personOn); b.textContent = personOn ? 'סמן בן אדם: פעיל' : 'סמן בן אדם: כבוי'; }
+  async function setPerson(on) {
+    personOn = on; paintPerson();
+    if (!on) { personStatus(''); return; }
+    if (!detector) {
+      if (detLoading) return;
+      detLoading = true; personStatus('טוען מודל זיהוי אנשים (פעם ראשונה לוקח כמה שניות)...');
+      try { detector = new GimbalPerson.PersonDetector(''); var be = await detector.load(); log('מודל זיהוי אנשים נטען (' + be + ')'); }
+      catch (e) { detector = null; personOn = false; paintPerson(); personStatus('שגיאה בטעינת מודל הזיהוי: ' + e.message); log('שגיאת מודל: ' + e.message); detLoading = false; return; }
+      detLoading = false;
+    }
+    personStatus('מחפש אדם בתמונה...');
+  }
+  $('personMode').onchange = function (e) { setPerson(e.target.checked); };
+  $('fsPersonBtn').onclick = function () { setPerson(!personOn); };
+  async function personTick(vw, vh, csx, csy, csw, csh) {
+    if (!personOn || !detector || detBusy) return;
+    if (tracking && tstate && !tstate.lost) return;
+    var now = performance.now(); if (now - lastDet < 400) return; lastDet = now; detBusy = true;
+    try {
+      var people = await detector.detect(video, csx, csy, csw, csh, 0.3);
+      if (!personOn || !people || !people.length || (tracking && tstate && !tstate.lost)) { if (personOn && people && !people.length) personStatus('מחפש אדם בתמונה...'); return; }
+      var ref = tstate ? { x: tstate.cx / AW, y: tstate.cy / AH } : { x: 0.5, y: 0.5 }, best = null, bs = -1;
+      people.forEach(function (p) { var d = Math.hypot(p.x + p.w / 2 - ref.x, p.y + p.h / 2 - ref.y); var sc = p.w * p.h * p.score - d * 0.3; if (sc > bs) { bs = sc; best = p; } });
+      var b = clampBox(GimbalPerson.trackBox(best, AW, AH));
+      if (b.w < 8 || b.h < 8 || !gray) return;
+      pending = b; startTracking(); personStatus('אדם זוהה ונעקב. אם הוא אבד, החיפוש ממשיך אוטומטית.'); log('אדם זוהה, מעקב התחיל');
+    } catch (e) { log('שגיאת זיהוי: ' + e.message); } finally { detBusy = false; }
+  }
 
   function stopTracking() { tracking = false; tracker.active = false; tstate = null; ctrl.reset(); link.stop(); }
   function startTracking() {
@@ -277,18 +342,21 @@
     var vw = video.videoWidth, vh = video.videoHeight;
     AH = Math.round(AW * vh / vw);
     if (ac.width !== AW || ac.height !== AH) { ac.width = AW; ac.height = AH; gray = null; if (tracking) stopTracking(); }
-    actx.drawImage(video, 0, 0, AW, AH);
+    var Zd = zoom.dig, csw = vw / Zd, csh = vh / Zd, csx = (vw - csw) / 2, csy = (vh - csh) / 2;
+    actx.drawImage(video, csx, csy, csw, csh, 0, 0, AW, AH);
     var img = actx.getImageData(0, 0, AW, AH); lastRGBA = img.data;
     gray = GT.toGray(img.data, AW * AH, gray);
 
     if (tracking) tstate = tracker.update(gray);
+    personTick(vw, vh, csx, csy, csw, csh);
 
     // פקודות לגימבל
     var out = { pan: 0, tilt: 0 };
     if (tab === 'track' && tracking && tstate && !tstate.lost) {
       var aim0 = aimPoint(lensFrac(), AW / AH);
       var ex = (tstate.cx / AW - aim0.x) * 2, ey = (tstate.cy / AH - aim0.y) * 2;
-      ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.008, settings.deadzone * Math.min(1, lensFrac())) }));
+      var zg = Math.max(1, zTotal());
+      ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.008, settings.deadzone * Math.min(1, lensFrac())), kp: settings.kp / zg, kd: settings.kd / zg }));
       out = ctrl.step(ex, ey, dt);
       if (armed) link.set(out.tilt, out.pan);
     } else if (tab === 'track') { ctrl.reset(); if (armed) link.stop(); }
@@ -298,7 +366,7 @@
     var cw = view.width, ch = view.height, s = Math.min(cw / vw, ch / vh);
     rect = { w: vw * s, h: vh * s, x: (cw - vw * s) / 2, y: (ch - vh * s) / 2 };
     vctx.fillStyle = '#000'; vctx.fillRect(0, 0, cw, ch);
-    vctx.drawImage(video, rect.x, rect.y, rect.w, rect.h);
+    vctx.drawImage(video, csx, csy, csw, csh, rect.x, rect.y, rect.w, rect.h);
     var d = window.devicePixelRatio || 1, kx = rect.w / AW, ky = rect.h / AH;
     function box(b, color, dash) {
       vctx.lineWidth = 3 * d; vctx.strokeStyle = color; vctx.setLineDash(dash ? [10 * d, 6 * d] : []);
@@ -326,6 +394,7 @@
 
     var hud = 'fps ' + fps.toFixed(0);
     if (tracking && tstate) hud += '  |  ' + (tstate.lost ? 'מטרה אבדה, מחפש...' : 'ביטחון ' + (tstate.score * 100).toFixed(0) + '%') + '  |  pan ' + out.pan.toFixed(2) + ' tilt ' + out.tilt.toFixed(2) + (armed ? ' >>' : ' (יבש)');
+    if (settings.lens) hud += '  |  זום ' + zTotal().toFixed(1) + 'x';
     $('hud').textContent = hud;
     setChipThrottled();
   }
@@ -363,7 +432,7 @@
   });
 
   function paintLens() { document.querySelectorAll('[data-lens]').forEach(function (b) { b.classList.toggle('on', parseInt(b.dataset.lens, 10) === (settings.lens || 0)); }); }
-  document.querySelectorAll('[data-lens]').forEach(function (b) { b.onclick = function () { settings.lens = parseInt(b.dataset.lens, 10); saveSettings(); paintLens(); }; });
+  document.querySelectorAll('[data-lens]').forEach(function (b) { b.onclick = function () { settings.lens = parseInt(b.dataset.lens, 10); saveSettings(); paintLens(); lensChanged(); }; });
   paintLens();
 
   var sliderEls = {};
@@ -372,13 +441,23 @@
     var w = document.createElement('div'); w.className = 'sl';
     w.innerHTML = '<span>' + d.t + '</span><output></output><input type="range"><small>' + d.d + '</small>';
     var inp = w.querySelector('input'), out = w.querySelector('output'); sliderEls[d.k] = { inp: inp, out: out };
-    inp.min = d.min; inp.max = d.max; inp.step = d.step; inp.value = settings[d.k]; out.textContent = Number(settings[d.k]).toFixed(2);
-    inp.oninput = function () { settings[d.k] = parseFloat(inp.value); out.textContent = settings[d.k].toFixed(2); ctrl.setConfig(settings); saveSettings(); if (d.k === 'aimX') paintAim(); };
+    if (d.s10) {
+      inp.min = 1; inp.max = 10; inp.step = 1;
+      inp.value = Math.max(1, Math.min(10, Math.round(1 + 9 * (settings[d.k] - d.min) / (d.max - d.min)))); out.textContent = inp.value;
+      inp.oninput = function () { var v = parseInt(inp.value, 10); settings[d.k] = d.min + (v - 1) / 9 * (d.max - d.min); out.textContent = v; ctrl.setConfig(settings); saveSettings(); };
+    } else {
+      inp.min = d.min; inp.max = d.max; inp.step = d.step; inp.value = settings[d.k]; out.textContent = Number(settings[d.k]).toFixed(2);
+      inp.oninput = function () {
+        settings[d.k] = parseFloat(inp.value); out.textContent = settings[d.k].toFixed(2); ctrl.setConfig(settings); saveSettings();
+        if (d.k === 'aimX') paintAim();
+        if (d.k === 'phoneFov') { clearTimeout(zoomTimer); zoomTimer = setTimeout(lensChanged, 500); }
+      };
+    }
     sl.appendChild(w);
   });
-  ['invertPan', 'invertTilt', 'swapAxes', 'autoReconnect', 'answerQueries'].forEach(function (k) {
+  ['invertPan', 'invertTilt', 'swapAxes', 'autoReconnect', 'answerQueries', 'autoZoom'].forEach(function (k) {
     $(k).checked = !!settings[k];
-    $(k).onchange = function (e) { settings[k] = e.target.checked; ctrl.setConfig(settings); saveSettings(); };
+    $(k).onchange = function (e) { settings[k] = e.target.checked; ctrl.setConfig(settings); saveSettings(); if (k === 'autoZoom') lensChanged(); };
   });
   function paintAim() { document.querySelectorAll('[data-aim]').forEach(function (b) { b.classList.toggle('on', Math.abs(parseFloat(b.dataset.aim) - settings.aimX) < 0.02); }); }
   document.querySelectorAll('[data-aim]').forEach(function (b) {
