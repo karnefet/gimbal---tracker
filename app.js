@@ -54,6 +54,7 @@
     var el = $('log'); el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight;
   }
 
+  window.__gtlog = log;
   /* ---------- חיבור לגימבל ---------- */
   var link = {
     dev: null, chr: null, notif: null, connected: false, chunk: false, parser: new P.StreamParser(),
