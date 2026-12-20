@@ -2,7 +2,9 @@ package il.gimbal.tracker
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import android.bluetooth.*
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
@@ -36,7 +38,8 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 /** עוטף Context כדי שהספרייה (שנכתבה לפני Android 13) תרשום receivers עם הדגל הנדרש */
-class SafeCtx(base: Context) : ContextWrapper(base) {
+class SafeCtx(private val act: ComponentActivity) : ContextWrapper(act), LifecycleOwner {
+    override val lifecycle: Lifecycle get() = act.lifecycle
     override fun getApplicationContext(): Context = this
     override fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter?): Intent? = super.registerReceiver(r, f, Context.RECEIVER_EXPORTED)
     override fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter?, flags: Int): Intent? = super.registerReceiver(r, f, Context.RECEIVER_EXPORTED)
@@ -44,7 +47,7 @@ class SafeCtx(base: Context) : ContextWrapper(base) {
     override fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter?, perm: String?, h: Handler?, flags: Int): Intent? = super.registerReceiver(r, f, perm, h, Context.RECEIVER_EXPORTED)
 }
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private var safeCtx: SafeCtx? = null
     private lateinit var web: WebView
     private lateinit var root: FrameLayout
