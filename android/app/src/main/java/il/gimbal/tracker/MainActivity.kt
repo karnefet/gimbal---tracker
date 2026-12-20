@@ -275,19 +275,29 @@ class MainActivity : ComponentActivity() {
                     val rq = camClient?.getCameraRequest()
                     val width = rq?.previewWidth ?: w; val height = rq?.previewHeight ?: h
                     val now = System.currentTimeMillis()
-                    if (now - lastFrame < 45) return
+                    if (now - lastFrame < 30) return
                     lastFrame = now
                     try {
                         val jpg = ByteArrayOutputStream()
+                        var fw = width; var fh = height
                         if (format.name.contains("NV21", true)) {
-                            YuvImage(data, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), 70, jpg)
+                            var d = data
+                            if (width >= 960 && width % 4 == 0 && height % 4 == 0) {   // הקטנה פי 2: מהיר פי כמה בקידוד ובהעברה
+                                val w2 = width / 2; val h2 = height / 2
+                                val o = ByteArray(w2 * h2 * 3 / 2)
+                                for (y in 0 until h2) { val si = y * 2 * width; val di = y * w2; for (x in 0 until w2) o[di + x] = data[si + x * 2] }
+                                val cw = w2 / 2; val ch = h2 / 2; val sb = width * height; val db = w2 * h2
+                                for (y in 0 until ch) { val si = sb + y * 2 * width; val di = db + y * w2; for (x in 0 until cw) { o[di + x * 2] = data[si + x * 4]; o[di + x * 2 + 1] = data[si + x * 4 + 1] } }
+                                d = o; fw = w2; fh = h2
+                            }
+                            YuvImage(d, ImageFormat.NV21, fw, fh, null).compressToJpeg(Rect(0, 0, fw, fh), 75, jpg)
                         } else {
                             val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                             bmp.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data))
                             bmp.compress(Bitmap.CompressFormat.JPEG, 70, jpg); bmp.recycle()
                         }
                         val b64 = android.util.Base64.encodeToString(jpg.toByteArray(), android.util.Base64.NO_WRAP)
-                        if (frameCount++ == 0) js("log", "התקבלה תמונה מהסוני: " + width + "x" + height + " (" + format.name + ")")
+                        if (frameCount++ == 0) js("log", "התקבלה תמונה מהסוני: " + width + "x" + height + " (נשלחת " + fw + "x" + fh + ")" + " (" + format.name + ")")
                         ui.post { web.evaluateJavascript("window.__nf&&window.__nf('$b64',$now)", null) }
                     } catch (e: Throwable) { js("log", "שגיאת פענוח תמונה: " + e.message) }
                 }
