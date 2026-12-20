@@ -98,6 +98,18 @@
       return camStream;
     }
     Native.camStop();
+    try {
+      var devs = await origEnum(), cams = devs.filter(function (d) { return d.kind === 'videoinput'; });
+      if (window.__gtlog) window.__gtlog('מצלמות שנראות לאפליקציה: ' + (cams.map(function (d) { return d.label || '?'; }).join(' | ') || 'אין'));
+      var internal = cams.filter(function (d) { return d.label && !/usb|external|ilce|sony|uvc/i.test(d.label); });
+      var want = (v && v.facingMode && (v.facingMode.ideal || v.facingMode.exact || v.facingMode)) || 'environment';
+      var pickCam = internal.filter(function (d) { return want === 'user' ? /front/i.test(d.label) : /back|rear/i.test(d.label); })[0] || internal[0];
+      if (pickCam && !(v && v.deviceId)) {
+        var c2 = JSON.parse(JSON.stringify(c)); if (typeof c2.video !== 'object') c2.video = {};
+        delete c2.video.facingMode; c2.video.deviceId = { exact: pickCam.deviceId };
+        try { return await origGUM(c2); } catch (e) { if (window.__gtlog) window.__gtlog('מצלמת טלפון ' + pickCam.label + ' נכשלה: ' + e.message); }
+      }
+    } catch (e) {}
     return origGUM(c);
   };
 })();
