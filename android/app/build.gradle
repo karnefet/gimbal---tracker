@@ -4,13 +4,13 @@ plugins {
 }
 android {
     namespace 'il.gimbal.tracker'
-    compileSdk 34
+    compileSdk 36
     defaultConfig {
         applicationId 'il.gimbal.tracker'
         minSdk 24
-        targetSdk 33
-        versionCode 1
-        versionName '1.0'
+        targetSdk 36
+        versionCode 2
+        versionName '1.1'
         ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
