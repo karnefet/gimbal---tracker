@@ -11,7 +11,7 @@
     { k: 'deadzone', t: 'אזור מת באמצע', d: 'בתוך האזור הזה הגימבל לא זז', min: 0, max: 0.15, step: 0.01 , s10: true },
     { k: 'maxSpeed', t: 'מהירות מקסימלית', d: 'תקרה לבטיחות. התחל נמוך', min: 0.1, max: 1, step: 0.05 , s10: true },
     { k: 'smooth', t: 'חלקות', d: 'גבוה = תנועה רכה יותר אך איטית להגיב', min: 0, max: 0.9, step: 0.05 , s10: true },
-    { k: 'minKick', t: 'דחיפה מינימלית', d: 'עוקף את האזור המת של הגימבל. הגדל אם הוא לא זז בשגיאות קטנות', min: 0, max: 0.4, step: 0.02 , s10: true },
+    { k: 'minKick', t: 'דחיפה מינימלית', d: 'עוקף את האזור המת של הגימבל. הגדל אם הוא לא זז בשגיאות קטנות', min: 0, max: 0.2, step: 0.01 , s10: true },
     { k: 'boxScale', t: 'גודל מסגרת בהקשה', d: 'כמה גדולה המסגרת כשמקישים על אובייקט. קטן = נועל על פרט מובחן', min: 0.3, max: 1.2, s10: true },
     { k: 'phoneFov', t: 'שדה ראייה אופקי של הטלפון (מעלות)', d: 'בערך 70 במצלמה הראשית. קובע את גודל מסגרת הסוני בתצוגה', min: 50, max: 110, step: 1 },
     { k: 'aimX', t: 'מיקום המטרה בפריים הסוני (אופקי)', d: '0.5 = אמצע, 0.33 = שליש שמאלי, 0.67 = שליש ימני', min: 0.1, max: 0.9, step: 0.01 },
@@ -21,7 +21,7 @@
   ];
   var SAFE_DEFAULTS = Object.assign({}, GC.DEFAULTS, { maxSpeed: 0.4, autoReconnect: true, answerQueries: true, lens: 0, phoneFov: 72, autoZoom: true, boxScale: 0.6, aimX: 0.5, aimY: 0.5, offX: 0, offY: 0 });
   var settings = Object.assign({}, SAFE_DEFAULTS);
-  try { var saved = JSON.parse(localStorage.getItem('gt-settings') || '{}'); Object.assign(settings, saved); } catch (e) {}
+  try { var saved = JSON.parse(localStorage.getItem('gt-settings') || '{}'); if ((saved.ver || 0) < 2) { delete saved.minKick; delete saved.kp; delete saved.kd; delete saved.maxSpeed; delete saved.smooth; delete saved.deadzone; } Object.assign(settings, saved); settings.ver = 2; } catch (e) {}
   function saveSettings() { try { localStorage.setItem('gt-settings', JSON.stringify(settings)); } catch (e) {} }
   var ctrl = new GC.Controller(settings);
   var LENSES = [24, 35, 50, 75, 85];
@@ -388,7 +388,7 @@
     if (tab === 'track' && tracking && tstate && !tstate.lost) {
       var aim0 = aimPoint(lensFrac(), AW / AH);
       var ex = (tstate.cx / AW - aim0.x) * 2, ey = (tstate.cy / AH - aim0.y) * 2;
-      var zg = extCam() ? Math.max(1, 1 / phoneFrac0()) : Math.max(1, zTotal()), gf = extCam() ? phoneFrac0() : lensFrac();
+      var zg = Math.sqrt(extCam() ? Math.max(1, 1 / phoneFrac0()) : Math.max(1, zTotal())), gf = extCam() ? phoneFrac0() : lensFrac();
       ctrl.setConfig(Object.assign({}, settings, { deadzone: Math.max(0.02, settings.deadzone * Math.min(1, gf)), kp: settings.kp / zg, kd: settings.kd / zg, lensFac: GC.lensFactor(settings.lens) }));
       out = ctrl.step(ex, ey, dt);
       if (armed) link.set(out.tilt, out.pan);

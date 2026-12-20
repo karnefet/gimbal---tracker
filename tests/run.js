@@ -167,16 +167,16 @@ test('תשובה לשאילתה: תקינה, הופכת מקור ויעד, או�
 console.log('סיום בדיקות מנתח');
 
 // --- סימולציית לולאה סגורה: עדשות שונות, השהיה ורעש ---
-function simulate(lens, tuned) {
+function simulate(lens, tuned, P0 = 0.6) {
   const G = 1.6 * (lens / 24) * 0.9;           // רווח הצלחת: מהירות תמונה ליחידת ג'ויסטיק (גדל עם אורך המוקד)
-  const zg = Math.max(1, lens / 24.8);
-  const ctl = new C.Controller({ kp: 1.3 / zg, kd: 0.25 / zg, deadzone: Math.max(0.02, 0.04 * Math.min(1, 1 / zg)), maxSpeed: 0.4, smooth: 0.3, maxAccel: 6, lensFac: tuned ? C.lensFactor(lens) : 1 });
+  const zg = Math.sqrt(Math.max(1, lens / 24.8));
+  const ctl = new C.Controller({ kp: 1.3 / zg, kd: 0.25 / zg, deadzone: Math.max(0.02, 0.04 * Math.min(1, 1 / zg)), maxSpeed: 0.4, smooth: 0.3, maxAccel: 6, minKick: 0.07, lensFac: tuned ? C.lensFactor(lens) : 1 });
   let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
   const dt = 1 / 30, delay = 5; const q = new Array(delay).fill(0);
-  let pos = 0.6, v = 0, out = [], err = [];
+  let pos = P0, v = 0, out = [], err = [];
   for (let i = 0; i < 600; i++) {
     const meas = pos + rnd() * 0.1;                  // רעש מסגרת ~±0.05
-    const u = ctl.step(meas, 0, dt).pan;
+    const u0 = ctl.step(meas, 0, dt).pan, u = Math.abs(u0) < 0.04 ? 0 : u0;   // האזור המת של הגימבל עצמו
     q.push(u); const ud = q.shift();
     v += (G * ud - v) * (dt / 0.1);                  // השהיית גימבל ~100ms
     pos -= v * dt;
@@ -195,3 +195,11 @@ for (const lens of [24, 35, 50, 75, 85]) {
   });
 }
 console.log('סיום בדיקות בקר');
+
+for (const lens of [24, 50, 85]) {
+  test('תיקון סטייה קטנה, עדשה ' + lens + ': הגימבל באמת מתקן', () => {
+    const r = simulate(lens, true, 0.12);
+    console.log('     ' + lens + 'mm סטייה 0.12: סטייה סופית ' + r.finalErr.toFixed(3) + ' posSd=' + r.posSd.toFixed(3));
+    assert.ok(r.finalErr < 0.08, 'לא תיקן: ' + r.finalErr);
+  });
+}

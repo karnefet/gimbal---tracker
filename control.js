@@ -8,7 +8,7 @@
     deadzone: 0.04,   // אזור מת באמצע (חלק משגיאה מנורמלת)
     maxSpeed: 0.5,    // תקרת מהירות (0..1)
     smooth: 0.3,      // החלקת הפלט (0 = ללא, קרוב ל-1 = כבד)
-    minKick: 0.0,     // תוספת מינימלית כדי לעבור את האזור המת של הגימבל עצמו
+    minKick: 0.07,    // מהירות מינימלית (חלק מהטווח המלא) כדי לעבור את האזור המת של הגימבל עצמו
     maxAccel: 6.0,    // מגבלת שינוי מהירות בשנייה
     lensFac: 1,       // 1 = עדשה רחבה; קטן מ-1 = עדשת טלה (סינון חזק ומהירות נמוכה יותר)
     invertPan: false, invertTilt: false, swapAxes: false,
@@ -60,8 +60,9 @@
     if (inside) return 0;
     var u = c.kp * e + c.kd * de;
     var s = u < 0 ? -1 : 1, m = Math.min(1, Math.abs(u));
-    if (m > 0 && c.minKick > 0) m = c.minKick + (1 - c.minKick) * m;
-    return s * Math.min(c.maxSpeed, m * c.maxSpeed);
+    var out = m * c.maxSpeed;
+    if (m > 0 && c.minKick > 0) out = c.minKick + Math.max(0, c.maxSpeed - c.minKick) * m;   // דחיפה מוחלטת: עוקפת את האזור המת של הגימבל
+    return s * Math.min(c.maxSpeed, out);
   };
 
   Controller.prototype._slew = function (cur, target, maxStep, smooth) {
