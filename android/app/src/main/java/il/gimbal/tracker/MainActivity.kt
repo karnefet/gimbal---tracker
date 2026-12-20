@@ -6,6 +6,13 @@ import android.app.Activity
 import android.bluetooth.*
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.*
@@ -28,7 +35,17 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
+/** עוטף Context כדי שהספרייה (שנכתבה לפני Android 13) תרשום receivers עם הדגל הנדרש */
+class SafeCtx(base: Context) : ContextWrapper(base) {
+    override fun getApplicationContext(): Context = this
+    override fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter?): Intent? = super.registerReceiver(r, f, Context.RECEIVER_EXPORTED)
+    override fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter?, flags: Int): Intent? = super.registerReceiver(r, f, Context.RECEIVER_EXPORTED)
+    override fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter?, perm: String?, h: Handler?): Intent? = super.registerReceiver(r, f, perm, h, Context.RECEIVER_EXPORTED)
+    override fun registerReceiver(r: BroadcastReceiver?, f: IntentFilter?, perm: String?, h: Handler?, flags: Int): Intent? = super.registerReceiver(r, f, perm, h, Context.RECEIVER_EXPORTED)
+}
+
 class MainActivity : Activity() {
+    private var safeCtx: SafeCtx? = null
     private lateinit var web: WebView
     private lateinit var root: FrameLayout
     private val ui = Handler(Looper.getMainLooper())
@@ -200,18 +217,45 @@ class MainActivity : Activity() {
     }
 
     // ---------- מצלמת USB (סוני) ----------
+    private val USB_PERM = "il.gimbal.tracker.USB_PERMISSION"
     private fun startUsbCam(w: Int, h: Int) {
         try {
             stopUsbCam()
+            // הספרייה מבקשת הרשאת USB בדרך שנחסמה באנדרואיד חדש, אז מבקשים אותה בעצמנו קודם
+            val um = getSystemService(Context.USB_SERVICE) as UsbManager
+            val devs = um.deviceList.values.toList()
+            js("log", "התקני USB מחוברים: " + (if (devs.isEmpty()) "אין" else devs.joinToString { (it.productName ?: "?") + " [" + Integer.toHexString(it.vendorId) + ":" + Integer.toHexString(it.productId) + " class=" + it.deviceClass + "]" }))
+            val cam = devs.firstOrNull { d -> d.deviceClass == 239 || d.deviceClass == 14 || (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == 14 } }
+            if (cam != null && !um.hasPermission(cam)) {
+                val rc = object : BroadcastReceiver() {
+                    override fun onReceive(c: Context, i: Intent) {
+                        try { unregisterReceiver(this) } catch (e: Throwable) {}
+                        if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) { js("log", "הרשאת USB אושרה"); ui.post { openUvc(w, h) } }
+                        else js("log", "הרשאת USB נדחתה")
+                    }
+                }
+                registerReceiver(rc, IntentFilter(USB_PERM), Context.RECEIVER_EXPORTED)
+                val pi = PendingIntent.getBroadcast(this, 0, Intent(USB_PERM).setPackage(packageName), PendingIntent.FLAG_MUTABLE)
+                um.requestPermission(cam, pi)
+                js("log", "מבקש הרשאת USB לסוני. אשר בחלון שיופיע.")
+                return
+            }
+            openUvc(w, h)
+        } catch (e: Throwable) { js("log", "שגיאת USB: " + e.javaClass.simpleName + " " + e.message) }
+    }
+
+    private fun openUvc(w: Int, h: Int) {
+        try {
+            val sc = SafeCtx(this); safeCtx = sc
             val tv = AspectRatioTextureView(this)
             camView = tv
             root.addView(tv, FrameLayout.LayoutParams(8, 8).apply { leftMargin = 0; topMargin = 0 })
             tv.alpha = 0.02f
             val req = CameraRequest.Builder().setPreviewWidth(w).setPreviewHeight(h).create()
-            val client = CameraClient.newBuilder(this)
+            val client = CameraClient.newBuilder(sc)
                 .setEnableGLES(true)
                 .setRawImage(false)
-                .setCameraStrategy(CameraUvcStrategy(this))
+                .setCameraStrategy(CameraUvcStrategy(sc))
                 .setCameraRequest(req)
                 .openDebug(false)
                 .build()
