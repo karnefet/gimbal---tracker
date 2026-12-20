@@ -302,20 +302,31 @@
   $('fsPersonBtn').onclick = function () { setPerson(!personOn); };
   async function personTick(vw, vh, csx, csy, csw, csh) {
     if (!personOn || !detector || detBusy) return;
-    if (tracking && tstate && !tstate.lost) return;
-    var now = performance.now(); if (now - lastDet < 400) return; lastDet = now; detBusy = true;
+    var track = tracking && tstate && !tstate.lost;
+    var now = performance.now(); if (now - lastDet < (track ? 600 : 400)) return; lastDet = now; detBusy = true;
     try {
       var people = await detector.detect(video, csx, csy, csw, csh, 0.3);
-      if (!personOn || !people || !people.length || (tracking && tstate && !tstate.lost)) { if (personOn && people && !people.length) personStatus('מחפש אדם בתמונה...'); return; }
-      var ref = tstate ? { x: tstate.cx / AW, y: tstate.cy / AH } : { x: 0.5, y: 0.5 }, best = null, bs = -1;
-      people.forEach(function (p) { var d = Math.hypot(p.x + p.w / 2 - ref.x, p.y + p.h / 2 - ref.y); var sc = p.w * p.h * p.score - d * 0.3; if (sc > bs) { bs = sc; best = p; } });
-      var b = clampBox(GimbalPerson.trackBox(best, AW, AH));
+      if (!personOn || !people) return;
+      if (tracking && tstate && !tstate.lost) {
+        /* מעקב פעיל: מוודאים שהמסגרת עדיין על אדם, ומתקנים סחיפה בלי לגרום לקפיצות */
+        if (!people.length) return;
+        var cx = tstate.cx / AW, cy = tstate.cy / AH, bw = tstate.w / AW, best = null, bd = 9;
+        people.forEach(function (p) { var pb = GimbalPerson.trackBox(p, 1, 1), d = Math.hypot(pb.x + pb.w / 2 - cx, pb.y + pb.h / 2 - cy); if (d < bd) { bd = d; best = pb; } });
+        if (best && bd < 1.5 * Math.max(best.w, bw) && (Math.abs(best.x + best.w / 2 - cx) > 0.3 * best.w || Math.abs(best.y + best.h / 2 - cy) > 0.3 * best.h) && gray) {
+          tstate = tracker.init(gray, AW, AH, clampBox({ x: best.x * AW, y: best.y * AH, w: best.w * AW, h: best.h * AH }));
+          log('תיקון מעקב לפי זיהוי אדם');
+        }
+        return;
+      }
+      if (!people.length) { personStatus('מחפש אדם בתמונה...'); return; }
+      var ref = tstate ? { x: tstate.cx / AW, y: tstate.cy / AH } : { x: 0.5, y: 0.5 }, best2 = null, bs = -1;
+      people.forEach(function (p) { var d = Math.hypot(p.x + p.w / 2 - ref.x, p.y + p.h / 2 - ref.y); var sc = p.w * p.h * p.score - d * 0.3; if (sc > bs) { bs = sc; best2 = p; } });
+      var b = clampBox(GimbalPerson.trackBox(best2, AW, AH));
       if (b.w < 8 || b.h < 8 || !gray) return;
       pending = b; startTracking(); personStatus('אדם זוהה ונעקב. אם הוא אבד, החיפוש ממשיך אוטומטית.'); log('אדם זוהה, מעקב התחיל');
     } catch (e) { log('שגיאת זיהוי: ' + e.message); } finally { detBusy = false; }
   }
 
-  function stopTracking() { tracking = false; tracker.active = false; tstate = null; ctrl.reset(); link.stop(); }
   function startTracking() {
     if (!pending || !gray) return;
     tstate = tracker.init(gray, AW, AH, pending); tracking = true; pending = null; ctrl.reset();

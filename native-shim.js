@@ -71,7 +71,10 @@
   Object.defineProperty(navigator, 'bluetooth', { value: bt, configurable: true });
 
   /* ----- מצלמת הסוני דרך USB: מצייר את המסגרות על קנבס ומחזיר MediaStream ----- */
-  window.__nf = function (b64) {
+  var latSum = 0, latN = 0, latT = Date.now();
+  window.__nf = function (b64, ts) {
+    if (ts) { latSum += Date.now() - ts; latN++; }
+    if (Date.now() - latT > 6000) { if (window.__gtlog && latN) window.__gtlog('תמונת סוני: ' + (latN / 6).toFixed(1) + ' פריימים לשנייה, השהיית העברה ' + Math.round(latSum / latN) + ' מ"ש'); latSum = 0; latN = 0; latT = Date.now(); }
     img.onload = function () {
       if (cv.width !== img.naturalWidth) { cv.width = img.naturalWidth; cv.height = img.naturalHeight; }
       cctx.drawImage(img, 0, 0);

@@ -282,7 +282,7 @@ class MainActivity : ComponentActivity() {
                         }
                         val b64 = android.util.Base64.encodeToString(jpg.toByteArray(), android.util.Base64.NO_WRAP)
                         if (frameCount++ == 0) js("log", "התקבלה תמונה מהסוני: " + width + "x" + height + " (" + format.name + ")")
-                        ui.post { web.evaluateJavascript("window.__nf&&window.__nf('$b64')", null) }
+                        ui.post { web.evaluateJavascript("window.__nf&&window.__nf('$b64',$now)", null) }
                     } catch (e: Throwable) { js("log", "שגיאת פענוח תמונה: " + e.message) }
                 }
             })
