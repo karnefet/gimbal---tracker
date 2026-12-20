@@ -19,6 +19,7 @@
   function pick(list) {
     return new Promise(function (res, rej) {
       var auto = list.filter(function (d) { return /^(DJI|RS)/i.test(d.name); });
+      list.sort(function (a, b) { return (/^(DJI|RS)/i.test(b.name) ? 1 : 0) - (/^(DJI|RS)/i.test(a.name) ? 1 : 0); });
       if (auto.length === 1) return res(auto[0]);
       var o = document.createElement('div');
       o.style.cssText = 'position:fixed;inset:0;background:#000d;z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl;font-family:sans-serif';

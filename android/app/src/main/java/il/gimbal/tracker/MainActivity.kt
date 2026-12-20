@@ -133,18 +133,24 @@ class MainActivity : ComponentActivity() {
         @SuppressLint("MissingPermission")
         @JavascriptInterface fun bleScan() {
             ui.post {
+                val perms = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                val miss = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                if (miss.isNotEmpty()) { requestPermissions(miss.toTypedArray(), 2); js("scan", "[]"); js("log", "חסרה הרשאת 'מכשירים בקרבת מקום'. אשר אותה בחלון, ולחץ התחבר שוב. אם החלון לא מופיע: הגדרות, אפליקציות, מעקב גימבל, הרשאות."); return@post }
                 val ad = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
                 if (ad == null || !ad.isEnabled) { js("scan", "[]"); js("log", "הבלוטות' כבוי. הפעל אותו ונסה שוב."); return@post }
                 val sc = ad.bluetoothLeScanner
                 if (sc == null) { js("scan", "[]"); return@post }
                 found.clear(); scanning = true
+                var total = 0
                 val cb = object : ScanCallback() {
-                    override fun onScanResult(t: Int, r: ScanResult) { val n = r.device.name ?: r.scanRecord?.deviceName; if (n != null) found[r.device.address] = n }
+                    override fun onScanResult(t: Int, r: ScanResult) { total++; val n = r.device.name ?: r.scanRecord?.deviceName; found[r.device.address] = n ?: ("מכשיר " + r.device.address) }
+                    override fun onScanFailed(code: Int) { js("log", "הסריקה נכשלה, קוד " + code) }
                 }
                 try { sc.startScan(cb) } catch (e: Throwable) { js("log", "שגיאת סריקה: " + e.message) }
                 ui.postDelayed({
                     try { sc.stopScan(cb) } catch (e: Throwable) {}
                     scanning = false
+                    js("log", "הסריקה הסתיימה: " + found.size + " מכשירים נמצאו")
                     val arr = JSONArray(); for ((a, n) in found) arr.put(JSONObject().put("addr", a).put("name", n))
                     js("scan", arr.toString())
                 }, 6000)
@@ -201,7 +207,7 @@ class MainActivity : ComponentActivity() {
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             val svc = g.getService(SVC)
             val n = svc?.getCharacteristic(NOTIFY); val w = svc?.getCharacteristic(WRITE)
-            if (svc == null || n == null || w == null) { js("connfail", "שירות DJI (fff0) לא נמצא במכשיר"); return }
+            if (svc == null || n == null || w == null) { js("connfail", "שירות DJI (fff0) לא נמצא במכשיר, או שהגימבל מחובר לאפליקציה אחרת"); return }
             wChar = w
             g.setCharacteristicNotification(n, true)
             val d = n.getDescriptor(CCCD)
