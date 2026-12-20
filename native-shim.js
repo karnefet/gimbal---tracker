@@ -34,9 +34,10 @@
     requestDevice: async function () {
       var saved = null; try { saved = JSON.parse(localStorage.getItem('gt-lastdev')); } catch (e) {}
       var list = await new Promise(function (r) { scanResolve = r; Native.bleScan(); });
+      if (saved && !list.some(function (x) { return x.addr === saved.addr; })) list.unshift({ addr: saved.addr, name: saved.name + ' (החיבור האחרון)' });
       if (!list.length) throw new Error('לא נמצאו מכשירים. ודא שהגימבל דלוק ושהבלוטות\' פעיל.');
       var d = null;
-      if (saved) d = list.filter(function (x) { return x.addr === saved.addr; })[0] || null;
+      if (saved) d = list.filter(function (x) { return x.addr === saved.addr && /^(DJI|RS)/i.test(x.name); })[0] || null;
       if (!d) d = await pick(list);
       try { localStorage.setItem('gt-lastdev', JSON.stringify(d)); } catch (e) {}
       devObj = mk(); devObj.name = d.name; devObj._addr = d.addr;

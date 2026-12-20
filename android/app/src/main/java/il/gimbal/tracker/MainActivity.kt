@@ -141,6 +141,12 @@ class MainActivity : ComponentActivity() {
                 val sc = ad.bluetoothLeScanner
                 if (sc == null) { js("scan", "[]"); return@post }
                 found.clear(); scanning = true
+                // מכשירים שכבר מחוברים לטלפון (גימבל מחובר לא מפרסם את עצמו בסריקה) ומכשירים מזווגים
+                try {
+                    val bm = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+                    for (d in bm.getConnectedDevices(BluetoothProfile.GATT)) found[d.address] = (d.name ?: ("מכשיר " + d.address)) + " (מחובר כבר)"
+                    for (d in ad.bondedDevices) if (!found.containsKey(d.address)) found[d.address] = d.name ?: ("מכשיר " + d.address)
+                } catch (e: Throwable) {}
                 var total = 0
                 val cb = object : ScanCallback() {
                     override fun onScanResult(t: Int, r: ScanResult) { total++; val n = r.device.name ?: r.scanRecord?.deviceName; found[r.device.address] = n ?: ("מכשיר " + r.device.address) }
