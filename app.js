@@ -35,7 +35,7 @@
     return { cx: cx, cy: cy, x: cx + (settings.aimX - 0.5) * frac, y: cy + (settings.aimY - 0.5) * frac * (9 / 16) * ratio };
   }
   /* שדה הראייה של הסוני כחלק מרוחב תמונת הטלפון בלי זום */
-  var camId = (settings.camId !== undefined) ? settings.camId : (window.Native ? 'native-usb' : '');
+  var camId = settings.camId === 'phone' ? '' : (settings.camId || (window.Native ? 'native-usb' : ''));
   function extCam() { return !!camId; }
   function phoneFrac0() { return settings.lens ? (18 / settings.lens) / Math.tan(settings.phoneFov * Math.PI / 360) : 1; }
   function lensFrac0() {
@@ -189,7 +189,7 @@
       await applyLensZoom(); listCams();
     } catch (e) {
       log('שגיאת מצלמה: ' + e.message);
-      if (camId) { log('חוזר למצלמת הטלפון.'); camId = ''; settings.camId = ''; saveSettings(); try { await startCamera(); } catch (e2) {} return; }
+      if (camId) { log('חוזר למצלמת הטלפון.'); camId = ''; try { await startCamera(); } catch (e2) {} return; }
       $('hud').textContent = 'אין גישה למצלמה. אשר הרשאה ורענן.';
     }
   }
@@ -357,12 +357,12 @@
     } catch (e) {}
   }
   $('camSel').onchange = function (e) {
-    camId = e.target.value; settings.camId = camId; saveSettings(); stopTracking(); pending = null;
+    camId = e.target.value; settings.camId = camId || 'phone'; saveSettings(); stopTracking(); pending = null;
     log(camId ? 'מצלמה חיצונית: התמונה היא של הסוני, ללא זום והיסט. הטלפון לא צריך להיות על הגימבל.' : 'חזרה למצלמת הטלפון');
     startCamera();
   };
   $('btnRescan').onclick = function () { listCams(); };
-  $('camBtn').onclick = function () { camId = ''; settings.camId = ''; saveSettings(); facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+  $('camBtn').onclick = function () { camId = ''; settings.camId = 'phone'; saveSettings(); facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
 
   /* ---------- לולאת עיבוד ---------- */
   var lastProc = 0, lastTs = performance.now(), fps = 0;

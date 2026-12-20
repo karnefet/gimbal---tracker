@@ -68,7 +68,7 @@
   };
   var origDispatchDisc = null;
   /* כשהחיבור נופל, מאפסים את מצב השרת כדי שהחיבור מחדש יעבוד */
-  var oldNb = window.__nb; window.__nb = function (t, p) { if (t === 'disc') gattServer = null; oldNb(t, p); };
+  var oldNb = window.__nb; window.__nb = function (t, p) { if (t === 'disc') { gattServer = null; if (window.__gtlog) window.__gtlog('הבלוטות\' דיווח ניתוק, קוד ' + p + ' (8=פג זמן, 19=הגימבל ניתק, 22=הטלפון ניתק, 133=שגיאת חיבור)'); } oldNb(t, p); };
   Object.defineProperty(navigator, 'bluetooth', { value: bt, configurable: true });
 
   /* ----- מצלמת הסוני דרך USB: מצייר את המסגרות על קנבס ומחזיר MediaStream ----- */
